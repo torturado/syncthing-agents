@@ -453,6 +453,87 @@ models = ["gemini-4-neon", "claude-opus-5-5"]
 	assertFindings(t, findings(t, options(t, home, baseSpec, "desktop")), nil)
 }
 
+func TestT3CodeGetsTheSpecServersAndKeepsItsSettings(t *testing.T) {
+	setVariables(t, true)
+	home := copyHome(t, "clean")
+	opts := options(t, home, baseSpec, "desktop")
+	settings := filepath.Join(home, ".t3", "userdata", "settings.json")
+	writeTestFile(t, settings, `{
+  "favorites": [{ "provider": "codex", "model": "gpt-6-luna" }],
+  "mcpServers": {
+    "search": {
+      "enabled": true,
+      "transport": {
+        "type": "http",
+        "url": "https://old.example.com/mcp",
+        "headers": [{ "name": "X-API-Key", "value": "", "sensitive": true }],
+        "oauth": { "clientId": "registered-client" }
+      }
+    },
+    "research": {
+      "transport": { "type": "http", "url": "https://research.example.com/mcp", "headers": [{ "name": "Authorization", "value": "Bearer abc", "sensitive": false }] }
+    },
+    "old": { "enabled": false, "transport": { "type": "stdio", "command": "old-server", "args": [], "env": [] } }
+  },
+  "providerInstances": { "codex": { "driver": "codex", "binaryPath": "/opt/codex" } }
+}
+`)
+
+	// The key kept in T3's secret store is not a written credential; the
+	// server still differs from the spec in its url and header.
+	assertFindings(t, findings(t, opts), []string{
+		"t3code error literal-secret mcpServers.research.transport.headers.Authorization",
+		"t3code error missing-server mcp_servers.deploy",
+		"t3code error server-mismatch search",
+		"t3code error server-mismatch search",
+		"t3code error undeclared-server research",
+	})
+
+	if _, err := agentcfg.Apply(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	assertFindings(t, findings(t, opts), nil)
+	var got struct {
+		Favorites         json.RawMessage `json:"favorites"`
+		ProviderInstances json.RawMessage `json:"providerInstances"`
+		MCPServers        map[string]struct {
+			Enabled   bool `json:"enabled"`
+			Transport struct {
+				Type    string           `json:"type"`
+				URL     string           `json:"url"`
+				Command string           `json:"command"`
+				Headers []map[string]any `json:"headers"`
+				OAuth   map[string]any   `json:"oauth"`
+			} `json:"transport"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(readFile(t, settings)), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !jsonEqual(got.Favorites, mustJSON([]any{map[string]any{"provider": "codex", "model": "gpt-6-luna"}})) ||
+		!jsonEqual(got.ProviderInstances, mustJSON(map[string]any{"codex": map[string]any{"driver": "codex", "binaryPath": "/opt/codex"}})) {
+		t.Errorf("settings outside mcpServers changed: %s %s", got.Favorites, got.ProviderInstances)
+	}
+	search, deploy := got.MCPServers["search"], got.MCPServers["deploy"]
+	wantKey := []map[string]any{{"name": "X-API-Key", "value": "${SEARCH_API_KEY}", "sensitive": false}}
+	if !search.Enabled || search.Transport.URL != "https://search.example.com/mcp" || !jsonEqual(mustJSON(search.Transport.Headers), mustJSON(wantKey)) || search.Transport.OAuth["clientId"] != "registered-client" {
+		t.Errorf("search = %+v; want the spec's url and reference, and its OAuth client kept", search)
+	}
+	wantToken := []map[string]any{{"name": "Authorization", "value": "Bearer ${DEPLOY_TOKEN}", "sensitive": false}}
+	if !deploy.Enabled || deploy.Transport.Type != "http" || !jsonEqual(mustJSON(deploy.Transport.Headers), mustJSON(wantToken)) {
+		t.Errorf("deploy = %+v; want the reference written for T3 to expand", deploy)
+	}
+	if _, ok := got.MCPServers["research"]; ok {
+		t.Error("the undeclared server was kept")
+	}
+	if old, ok := got.MCPServers["old"]; !ok || old.Enabled {
+		t.Error("a disabled server, which check does not report, was changed")
+	}
+	if again, err := agentcfg.Apply(context.Background(), opts); err != nil || len(again.Files) != 0 {
+		t.Errorf("second apply changed %+v (%v)", again.Files, err)
+	}
+}
+
 func writeTestFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

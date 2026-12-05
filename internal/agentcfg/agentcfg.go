@@ -31,6 +31,7 @@ import (
 	"github.com/syncthing/syncthing/internal/agentcfg/files"
 	"github.com/syncthing/syncthing/internal/agentcfg/model"
 	"github.com/syncthing/syncthing/internal/agentcfg/spec"
+	"github.com/syncthing/syncthing/internal/agentcfg/t3code"
 )
 
 // SchemaVersion is the version of the JSON form of Report and ApplyReport. It
@@ -199,7 +200,7 @@ func WatchPaths(opts Options) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.Concat(antigravity.WatchPaths(home), claude.WatchPaths(home), codex.WatchPaths(home)), nil
+	return slices.Concat(antigravity.WatchPaths(home), claude.WatchPaths(home), codex.WatchPaths(home), t3code.WatchPaths(home)), nil
 }
 
 // DefaultHostNames are the machine's hostname, without and with its domain,
@@ -282,7 +283,7 @@ func homeDir(home string) (string, error) {
 
 func inventory(home string) (model.Inventory, error) {
 	var inv model.Inventory
-	for _, read := range []func(string) (model.Inventory, error){antigravity.Inventory, claude.Inventory, codex.Inventory} {
+	for _, read := range []func(string) (model.Inventory, error){antigravity.Inventory, claude.Inventory, codex.Inventory, t3code.Inventory} {
 		agentInv, err := read(home)
 		if err != nil {
 			return inv, err
@@ -309,7 +310,11 @@ func plan(home string, desired spec.Spec) ([]model.FileEdit, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.Concat(antigravityEdits, claudeEdits, codexEdits), nil
+	t3codeEdits, err := t3code.Plan(home, desired, inv)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(antigravityEdits, claudeEdits, codexEdits, t3codeEdits), nil
 }
 
 func applyReport(opts Options, desired spec.Spec, edits []model.FileEdit, written bool) ApplyReport {

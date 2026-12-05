@@ -8,9 +8,13 @@ It reads only the configuration that applies machine-wide and leaves agent state
 project trust, session history and per-repository `.mcp.json` files are never reported or
 written.
 
-Supported agents: Claude Code, Codex CLI and Antigravity (the app, the IDE and the `agy` CLI,
-which share `~/.gemini/config`). Antigravity is checked only on a machine where it has run,
-that is, where `~/.gemini/antigravity`, `antigravity-cli` or `antigravity-ide` exists.
+Supported agents: Claude Code, Codex CLI, Antigravity (the app, the IDE and the `agy` CLI,
+which share `~/.gemini/config`) and T3 Code, whose server gives the MCP servers in its settings
+to every agent session it starts. Antigravity is checked only on a machine where it has run,
+that is, where `~/.gemini/antigravity`, `antigravity-cli` or `antigravity-ide` exists, and
+T3 Code only where `~/.t3/userdata` exists. T3 Code has no hooks or plugins, so the spec
+accepts neither for it, and it takes only server names of up to 48 lowercase letters, digits,
+`-` and `_`, starting with a letter, other than `t3-code` and `t3-code-direct`.
 
 It lives in the Syncthing fork, which also runs it on its own: the library is
 `internal/agentcfg`, the command `cmd/agentcfg`, and the Syncthing service `lib/agentcfg`.
@@ -67,7 +71,7 @@ headers = { "X-API-Key" = "${SEARCH_API_KEY}" }
 [mcp_servers.local-files]
 command = "mcp-files"
 args = ["--root", "~/notes"]
-agents = ["claude"]      # default: every supported agent (antigravity, claude, codex)
+agents = ["claude"]      # default: every supported agent (antigravity, claude, codex, t3code)
 
 [hooks]
 claude = ["bash ~/.claude/hooks/notify.sh"]   # allowed hook commands; omitted agent = none
@@ -161,6 +165,7 @@ query values, the value after a credential name (`Authorization: …`, `api_key=
 | `~/.gemini/config/mcp_config.json` | `mcpServers`, with every `${VAR}` replaced by its value (see below). Disabled servers the spec does not declare are kept. |
 | `~/.gemini/config/hooks.json` | Hooks not in the spec are removed; a hook with `"enabled": false` is kept. |
 | `~/.config/environment.d/agentcfg-antigravity.conf` | The whole file: the `AGY_LLM_GATEWAY_*` variables of `[antigravity.gateway]`, or none once the spec drops it. |
+| `~/.t3/userdata/settings.json` | `mcpServers`, with `${VAR}` references as written, which T3 Code expands when it starts a session. A server's OAuth client, which the spec does not describe, and disabled servers the spec does not declare are kept. Never provider instances, preferences or project overrides. |
 
 A declared server enabled in `~/.mcp.json` is corrected there, and one enabled with the same
 target in managed settings is left there; neither is added to `~/.claude.json`, though an entry
@@ -263,6 +268,7 @@ folders, err := agentcfg.SyncFolders(opts) // folders to sync and their ignore p
 |---|---|
 | Claude Code | `~/.claude/settings.json`, `~/.claude.json` (user and local MCP scopes only), `~/.mcp.json`, `/etc/claude-code/managed-settings.json`, `managed-settings.d/`, `managed-mcp.json`, and for each plugin enabled in those settings: `plugins/installed_plugins.json`, its `hooks/hooks.json`, `.mcp.json` and the hooks or servers its `plugin.json` adds. Honors `CLAUDE_CONFIG_DIR`. |
 | Codex CLI | `~/.codex/config.toml` (ignoring the `hooks.state` trust store), `~/.codex/hooks.json`, `/etc/codex/config.toml`. Honors `CODEX_HOME`. |
+| T3 Code | `~/.t3/userdata/settings.json`: its `mcpServers`, the servers T3 Code gives every session. A header or variable marked `sensitive` is kept in T3 Code's secret store, not in the file, so it is not reported as a written credential. Not the `mcpServers` of `projectSettingsOverrides`, nor a server started with another base directory (`--base-dir` or `T3CODE_HOME`). The file holds per-machine settings, so it is not synced. |
 | Antigravity | `~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json`, `~/.config/environment.d/agentcfg-antigravity.conf`, and for each plugin in `~/.gemini/config/plugins/` (a directory with a `plugin.json`): its `mcp_config.json`, whose servers are named `plugin:<plugin>:<server>`, and its `hooks.json`. Not workspace `.agents/` directories, nor the legacy per-product `mcp_config.json` files. |
 
 ## Development

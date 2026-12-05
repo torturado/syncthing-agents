@@ -1,7 +1,7 @@
 # syncthing-agents
 
 An unofficial fork of [Syncthing][syncthing] that keeps the configuration of AI
-coding agents (Claude Code, Codex CLI and Antigravity) the same on every machine you own, and
+coding agents (Claude Code, Codex CLI, Antigravity and T3 Code) the same on every machine you own, and
 that uses Tailscale to find and authorize those machines.
 
 It is Syncthing with additions. The sync engine, the protocol, the

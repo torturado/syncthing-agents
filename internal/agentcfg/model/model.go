@@ -23,10 +23,11 @@ const (
 	Antigravity Agent = "antigravity"
 	Claude      Agent = "claude"
 	Codex       Agent = "codex"
+	T3Code      Agent = "t3code"
 )
 
 // Agents lists every supported agent in report order.
-var Agents = []Agent{Antigravity, Claude, Codex}
+var Agents = []Agent{Antigravity, Claude, Codex, T3Code}
 
 // ExpandsVariables reports whether the agent replaces ${VAR} in its MCP
 // server configuration with the variable's value. Antigravity sends the
