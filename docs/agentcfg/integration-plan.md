@@ -323,6 +323,28 @@ changed since 2.1.5, so the packaged binary can take the database back.
     added it to `~/.codex/config.toml` and the other machines removed it about every 15 s. Once the spec changed, the file stayed unchanged for 100 s and no machine has the
     server. `Load` now rejects a role or host server that reaches Codex or
     replaces a top-level server Codex has.
+- **T3 Code, 2026-12-05:** the six machines run the branch of torturado/syncthing-agents#24 at
+  `00eb4b52c` (`v2.1.8-dev.45`), with the `agentcfg` CLI from the same commit. `.prev` holds
+  the build each one ran before: `v2.1.8-dev.46` on five of them, `v2.1.8-dev.41` on laptop.
+  - All six run a T3 Code server, so all six check and apply `~/.t3/userdata/settings.json`.
+    The `coolify` and `keenable` servers were first entered there by hand, in the spec's
+    shape, on desktop, laptop, gpu-box, server-a and server-b. prod had none.
+  - The spec no longer declares `editor-bim` for desktop. Its entries in `~/.claude.json` and
+    `~/.gemini/config/mcp_config.json` were removed by hand, because apply does not remove a
+    server that only a host layer used to declare.
+  - Before each restart, a dry-run `agentcfg apply` changed nothing, except on prod, where it
+    added `coolify` and `keenable` to T3 Code's settings.
+  - Checks passed:
+    - the six services restarted once with no further restart or panic, and each logged that
+      its configuration matches the spec; prod's first logged the T3 Code edit;
+    - desktop's fleet view shows the six reports with 0 errors and 0 warnings;
+    - the four folders are idle on all six, with nothing to pull and no folder errors. docker
+      logged one failed pull of `agentcfg-agents` while its peers restarted, and the retry
+      cleared it;
+    - `keenable` removed through T3 Code's own settings tool on desktop was written back in
+      under 1 s, and T3 Code listed it again without a restart;
+    - the T3 Code servers on all six have `KEENABLE_API_KEY` and `COOLIFY_TOKEN` in their
+      environment, so they can expand the references.
 
 ## Rules for keeping the fork cheap
 
