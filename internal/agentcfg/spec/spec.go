@@ -212,6 +212,14 @@ func (s *Spec) add(layer Layer) {
 	}
 }
 
+// t3CodeName is the server name pattern T3 Code accepts in its settings; it
+// rejects the whole file over one name outside it.
+var t3CodeName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,47}$`)
+
+func t3CodeServerName(name string) bool {
+	return t3CodeName.MatchString(name) && name != "t3-code" && name != "t3-code-direct"
+}
+
 func (s Server) AppliesTo(agent model.Agent) bool {
 	return len(s.Agents) == 0 || slices.Contains(s.Agents, agent)
 }
@@ -252,6 +260,9 @@ func (layer Layer) validate(prefix, path string, shared map[string]Server) error
 		if base, replaces := shared[name]; replaces && base.AppliesTo(model.Codex) {
 			return fmt.Errorf("%s replaces a top-level server that reaches Codex, whose config.toml is the same on every machine; give it another name", where)
 		}
+		if server.AppliesTo(model.T3Code) && !t3CodeServerName(name) {
+			return fmt.Errorf("%s reaches T3 Code, which takes only names of up to 48 lowercase letters, digits, - and _, starting with a letter, other than t3-code and t3-code-direct; rename it or leave t3code out of its agents", where)
+		}
 		if server.AppliesTo(model.Codex) {
 			if prefix != "" {
 				return fmt.Errorf("%s reaches Codex, whose config.toml is the same on every machine; declare it at the top level or leave codex out of its agents", where)
@@ -264,6 +275,9 @@ func (layer Layer) validate(prefix, path string, shared map[string]Server) error
 	for agent := range layer.Hooks {
 		if !slices.Contains(model.Agents, agent) {
 			return fmt.Errorf("%s: %shooks: unknown agent %q", path, prefix, agent)
+		}
+		if agent == model.T3Code {
+			return fmt.Errorf("%s: %shooks: t3code has no hooks", path, prefix)
 		}
 	}
 	for agent := range layer.Plugins {
