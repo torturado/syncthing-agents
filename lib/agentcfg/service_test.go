@@ -110,6 +110,17 @@ func readFile(t *testing.T, path string) string {
 	return strings.ReplaceAll(string(bs), "\r\n", "\n")
 }
 
+// pollFile reads a file the service may be replacing at that moment. On
+// Windows such a read can fail with a sharing violation, so a failed read is
+// empty and the caller's next poll reads it again.
+func pollFile(path string) string {
+	bs, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return strings.ReplaceAll(string(bs), "\r\n", "\n")
+}
+
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
@@ -220,11 +231,16 @@ func TestChecksFollowSpecAndAgentFiles(t *testing.T) {
 	writeFile(t, filepath.Join(env.home, ".claude.json"), `{"mcpServers": {"search": {"type": "http", "url": "https://search.example.com/mcp"}}}`)
 	waitFor(t, "the fix to be reported", func() bool { return reportErrors(env.svc.Status()) == 0 })
 
+	// The event logger delivers events after the status changes, so the
+	// second one can still be on its way.
 	var changes []map[string]any
-	for len(sub.C()) > 0 {
-		ev := <-sub.C()
-		changes = append(changes, ev.Data.(map[string]any))
-	}
+	waitFor(t, "the two AgentConfigChanged events", func() bool {
+		for len(sub.C()) > 0 {
+			ev := <-sub.C()
+			changes = append(changes, ev.Data.(map[string]any))
+		}
+		return len(changes) >= 2
+	})
 	if len(changes) != 2 || changes[0]["errors"] != 1 || changes[1]["ok"] != true {
 		t.Errorf("AgentConfigChanged events = %v; want one error, then ok", changes)
 	}
@@ -389,7 +405,7 @@ func TestAgentFoldersAreSharedWithTheMarkedDevices(t *testing.T) {
 	writeFile(t, filepath.Join(env.folder, SpecFileName), testSpec+"\n[sync.exclude]\nagents = [\"/skills/local\", \"/notes\"]\n")
 	env.evLogger.Log(events.ItemFinished, map[string]any{"folder": "agents", "item": SpecFileName, "action": "update"})
 	waitFor(t, "the new exclusion", func() bool {
-		return strings.Contains(readFile(t, filepath.Join(env.home, ".agents", ".stignore")), "/notes\n") && env.scans.count("agentcfg-agents", "") > 0
+		return strings.Contains(pollFile(filepath.Join(env.home, ".agents", ".stignore")), "/notes\n") && env.scans.count("agentcfg-agents", "") > 0
 	})
 
 	// Unmarking the device stops the sharing and leaves the files.
