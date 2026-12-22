@@ -115,6 +115,9 @@ func planConfig(path string, desired spec.Spec, allowed func(string) bool) (*mod
 		for _, name := range update {
 			existing, _ := current[name].(map[string]any)
 			wanted, _ := want[name].decoded.(map[string]any)
+			if existing["enabled"] == true {
+				wanted["enabled"] = true
+			}
 			// An owned key that already has the spec's value keeps its line,
 			// and the comment on it.
 			unchanged := func(key string) bool {

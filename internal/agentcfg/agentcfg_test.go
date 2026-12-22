@@ -890,7 +890,7 @@ func TestApplyCorrectsServersWhereTheyAreAndKeepsTheirOptions(t *testing.T) {
 } }`
 	// Approving all servers does not override an explicit rejection.
 	settings := `{ "enableAllProjectMcpServers": true, "disabledMcpjsonServers": ["unapproved"] }`
-	codex := strings.Replace(codexText(t, home), "[mcp_servers.search]\n", "[mcp_servers.search]\n# kept by hand\nstartup_timeout_sec = 30\n", 1)
+	codex := strings.Replace(codexText(t, home), "[mcp_servers.search]\n", "[mcp_servers.search]\n# kept by hand\nenabled = true # shared\nstartup_timeout_sec = 30\n", 1)
 	codex = strings.Replace(codex, "[mcp_servers.deploy]\n", "[mcp_servers.deploy]\nenabled = false\n", 1)
 	codex += "\n[mcp_servers.extra]\nenabled = false\ncommand = \"offline\"\n"
 	codex = strings.Replace(codex, `env_http_headers = { "X-API-Key" = "SEARCH_API_KEY" }`, `env_http_headers = { "X-API-Key" = "SEARCH_API_KEY" } # unchanged, so kept`, 1)
@@ -930,6 +930,9 @@ func TestApplyCorrectsServersWhereTheyAreAndKeepsTheirOptions(t *testing.T) {
 	}
 	if !strings.Contains(codexText(t, home), "[mcp_servers.extra]\nenabled = false") {
 		t.Error("disabled undeclared Codex server lost")
+	}
+	if !strings.Contains(codexText(t, home), "enabled = true # shared") {
+		t.Error("explicit enablement and comment lost")
 	}
 }
 
