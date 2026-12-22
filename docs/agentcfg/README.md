@@ -8,7 +8,8 @@ It reads only the configuration that applies machine-wide and leaves agent state
 project trust, session history and per-repository `.mcp.json` files are never reported or
 written.
 
-Supported agents: Claude Code, Codex CLI, Antigravity (the app, the IDE and the `agy` CLI,
+Supported agents include Cursor, Factory Droid, OpenCode, Pi, Claude Code, Codex CLI,
+Antigravity (the app, the IDE and the `agy` CLI,
 which share `~/.gemini/config`) and T3 Code, whose server gives the MCP servers in its settings
 to every agent session it starts. Antigravity is checked only on a machine where it has run,
 that is, where `~/.gemini/antigravity`, `antigravity-cli` or `antigravity-ide` exists, and
@@ -32,12 +33,15 @@ CGO_ENABLED=0 go build -trimpath -o ~/.local/bin/agentcfg ./cmd/agentcfg
 ## Usage
 
 ```sh
-agentcfg check                  # reads ~/.config/agentcfg/spec.toml
+agentcfg check                  # uses ~/.agents/agentcfg.toml on a new installation
 agentcfg check --spec path.toml --json
 agentcfg apply                  # lists the changes apply would make
 agentcfg apply --write          # makes them
 ```
 
+An existing `$XDG_CONFIG_HOME/agentcfg/spec.toml` (normally
+`~/.config/agentcfg/spec.toml`) takes precedence for CLI compatibility.
+The CLI honors `--spec` and the service honors `agentcfgSpecPath`.
 `--host name` selects a `[hosts]` entry instead of matching this machine's names.
 
 ### Exit status
@@ -71,7 +75,7 @@ headers = { "X-API-Key" = "${SEARCH_API_KEY}" }
 [mcp_servers.local-files]
 command = "mcp-files"
 args = ["--root", "~/notes"]
-agents = ["claude"]      # default: every supported agent (antigravity, claude, codex, t3code)
+agents = ["claude"]      # omit to target all supported agents
 
 [hooks]
 claude = ["bash ~/.claude/hooks/notify.sh"]   # allowed hook commands; omitted agent = none
@@ -110,7 +114,12 @@ otherwise. For Codex, a header must be exactly `${VAR}` (written as `env_http_he
 `Bearer ${VAR}` on `Authorization` (written as `bearer_token_env_var`), and an environment
 variable can only pass through under its own name.
 
-A hook is named by its command followed by its arguments, as reported by `check`. Plugin
+The MCP selectors are `antigravity`, `claude`, `codex`, `cursor`, `droid`, `opencode`,
+`pi` and `t3code`. Cursor, Droid, OpenCode and Pi use references in
+headers and environment values only, without defaults. Use unique Pi names after
+replacing hyphens with underscores. Pi interprets a leading `!` in those values as
+a command, so the adapter rejects it. Hooks are supported for Claude, Codex and
+Antigravity. A hook is named by its command followed by its arguments, as reported by `check`. Plugin
 hooks keep `${CLAUDE_PLUGIN_ROOT}` unexpanded, so the same name works on every machine.
 
 ## Synced folders
@@ -130,12 +139,42 @@ and databases, stays on each machine, including whatever a later version of the 
 there. `[sync.exclude]` keeps more out of every machine; its patterns come first, so they win.
 They can only exclude: a pattern that starts with `!`, or a `#include` directive, is rejected.
 
+## Comparing machines
+
+`check --json` and the service include a `coverage` object. Each client maps to
+the sorted, distinct names of its enabled MCP servers. An empty list means the
+client was checked and had none. The total read also counts disabled entries and
+duplicates across scopes. The inventory describes file configuration. Project
+overrides, authentication and live tool connections can change what a session sees.
+
+The fleet view compares each peer's last report with the local report. Expand a
+device for the differences and server lists. Differences in client coverage or
+enabled servers can follow from different installations, roles or host overrides.
+The local check applies those overrides before reporting errors. Reports are
+published when results change, so the timestamp records the first check with that
+result. Missing reports and older reports without coverage cannot confirm parity.
+
+The comparison uses SHA-256 over the spec before host selection, each shared
+`skills/**/SKILL.md` under `~/.agents`, and the global instruction file of each
+synced folder. It respects the folder exclusions. A change to a definition with
+the same name and size still updates the report. Syncthing also transfers scripts
+and supporting files. The definition comparison covers the Markdown entry points
+only. Instruction links are compared by destination, skill links by name. Their
+external contents are outside the comparison.
+
+Codex, Cursor, Droid, OpenCode, Pi and Antigravity discover personal skills in
+`~/.agents/skills`. T3 Code uses the selected provider. For Claude Code, `apply`
+creates a relative `skills` link in its config directory when that entry is missing
+and the shared directory exists. A separate local collection needs manual
+reconciliation. Check client-specific overrides if a shared skill is shadowed.
+
 ## What `check` reports
 
 | Rule | Severity | Meaning |
 |---|---|---|
 | `missing-server` | error | A declared server is not configured or not enabled. |
-| `server-mismatch` | error | A declared server points at a different URL or command, or its headers, environment or arguments differ from the spec. |
+| `skill-path` | error | Claude's personal skills directory does not point to the shared collection. |
+| `server-mismatch` | error | A declared server uses the wrong transport type, URL, command, headers, environment or arguments. |
 | `undeclared-server` | error | An enabled server is not in the spec, in any scope, including one a plugin brings. |
 | `undeclared-hook` | error | A hook is not in the spec, such as one reinstalled by another tool or carried by a plugin. |
 | `undeclared-plugin` | error | A Claude Code plugin is enabled machine-wide but not in the spec. |
@@ -158,6 +197,10 @@ query values, the value after a credential name (`Authorization: …`, `api_key=
 | File | Owned |
 |---|---|
 | `~/.claude.json` | `mcpServers` (the user scope). Never `projects`. |
+| `~/.claude/skills` | Create the missing link to the shared directory. Existing files, links and directories stay in place. |
+| `~/.cursor/mcp.json` | `mcpServers` with `${env:NAME}` references. |
+| `~/.factory/mcp.json` and `~/.pi/agent/mcp.json` | `mcpServers` with `${NAME}` references. |
+| `~/.config/opencode/opencode.json` or `opencode.jsonc` | `mcp.servers` or the existing flat `mcp` map, with `{env:NAME}` references. |
 | `~/.mcp.json` | `mcpServers` approved in settings: declared ones are corrected there, undeclared ones removed. Unapproved entries, which never load, are kept. |
 | `~/.claude/settings.json` | Hooks not in the spec are removed. Permissions, env and the rest are kept. |
 | `~/.codex/config.toml` | The `mcp_servers` tables it changes, and inline hook events. Never `projects` or the `hooks.state` trust store. Comments and other tables are kept. |
@@ -167,12 +210,20 @@ query values, the value after a credential name (`Authorization: …`, `api_key=
 | `~/.config/environment.d/agentcfg-antigravity.conf` | The whole file: the `AGY_LLM_GATEWAY_*` variables of `[antigravity.gateway]`, or none once the spec drops it. |
 | `~/.t3/userdata/settings.json` | `mcpServers`, with `${VAR}` references as written, which T3 Code expands when it starts a session. A server's OAuth client, which the spec does not describe, and disabled servers the spec does not declare are kept. Never provider instances, preferences or project overrides. |
 
+For Cursor, Droid, Pi and OpenCode, the presence of the containing configuration
+directory enables the adapter. OpenCode honors `XDG_CONFIG_HOME`. Resolve multiple
+global files or mixed flat and nested OpenCode server maps before applying. Preview
+the first apply on upgrade. The spec owns enabled servers in these files, including
+removal of undeclared entries. Disabled undeclared entries are kept. Comments in
+the rewritten MCP map may be lost. Other preferences stay local.
+
 A declared server enabled in `~/.mcp.json` is corrected there, and one enabled with the same
 target in managed settings is left there; neither is added to `~/.claude.json`, though an entry
 already there is corrected too, since the user scope also applies outside the home directory. Within a
 server, only the keys the spec describes are written (URL, command, arguments, headers,
 environment), so options such as a Codex `startup_timeout_sec`, and comments in its table, are
-kept. An undeclared Codex server with `enabled = false` is left alone, as `check` does. Hooks are only removed, never added, because
+kept. A declared Codex server with `enabled = false` is re-enabled. An undeclared
+disabled server is left alone. Hooks are only removed, never added, because
 the spec lists the hooks allowed, not where they go. Plugins and managed files are reported but
 never changed.
 
@@ -266,6 +317,7 @@ folders, err := agentcfg.SyncFolders(opts) // folders to sync and their ignore p
 
 | Agent | Files |
 |---|---|
+| Cursor, Factory Droid, Pi and OpenCode | The global MCP files in the table above. |
 | Claude Code | `~/.claude/settings.json`, `~/.claude.json` (user and local MCP scopes only), `~/.mcp.json`, `/etc/claude-code/managed-settings.json`, `managed-settings.d/`, `managed-mcp.json`, and for each plugin enabled in those settings: `plugins/installed_plugins.json`, its `hooks/hooks.json`, `.mcp.json` and the hooks or servers its `plugin.json` adds. Honors `CLAUDE_CONFIG_DIR`. |
 | Codex CLI | `~/.codex/config.toml` (ignoring the `hooks.state` trust store), `~/.codex/hooks.json`, `/etc/codex/config.toml`. Honors `CODEX_HOME`. |
 | T3 Code | `~/.t3/userdata/settings.json`: its `mcpServers`, the servers T3 Code gives every session. A header or variable marked `sensitive` is kept in T3 Code's secret store, not in the file, so it is not reported as a written credential. Not the `mcpServers` of `projectSettingsOverrides`, nor a server started with another base directory (`--base-dir` or `T3CODE_HOME`). The file holds per-machine settings, so it is not synced. |

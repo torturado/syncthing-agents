@@ -30,7 +30,7 @@ Out of scope:
 - **Remote apply.** A shared report is only read and shown. Remote writes would
   need their own design and their own review.
 - **The correctness of agentcfg itself**, such as which keys `apply` owns. That
-  is specified in the agentcfg repository.
+  is specified in the [agentcfg guide](../agentcfg/README.md).
 - **BEP and the database.** The integration changes neither.
 
 ## Assets
@@ -38,7 +38,9 @@ Out of scope:
 1. The agents' configuration files in the Syncthing user's home:
    `~/.claude.json`, `~/.mcp.json` (or the file it links to),
    `~/.claude/settings.json`, `~/.codex/config.toml`, `~/.codex/hooks.json`,
-   `~/.gemini/config/mcp_config.json` and `~/.gemini/config/hooks.json`. An MCP server entry names a command that the agent
+   `~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json`, the T3 Code
+   user settings and the global MCP files for Cursor, Droid, OpenCode and Pi.
+   An MCP server entry names a command that the agent
    runs, so writing these files is equivalent to running code as that user.
    Antigravity's `mcp_config.json` also holds credentials in clear, because
    Antigravity does not expand `${VAR}`: `apply` writes the values from its
@@ -49,6 +51,9 @@ Out of scope:
    as that user, so writing these folders is also equivalent to running code.
 3. The report: MCP server names, URLs and commands, hook commands, plugin
    names, file paths in the home directory, variable names and the host name.
+   Coverage includes the checked client names, enabled MCP names, shared skill
+   names, and digests of the spec, global instructions and skill definitions.
+   The reader compares the reports locally. A comparison never triggers apply.
    agentcfg never reads a header or variable value into it: it records only
    whether a credential is written in a file, which variables it references
    and a digest for comparison with the spec. URLs and command lines are

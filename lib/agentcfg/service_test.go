@@ -43,6 +43,7 @@ type testEnv struct {
 func newTestEnv(t *testing.T, mutate func(*config.Configuration)) *testEnv {
 	t.Helper()
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("CODEX_HOME", "")
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
@@ -186,6 +187,8 @@ func TestSpecTargetConcerns(t *testing.T) {
 		{events.Event{Type: events.ItemFinished, Data: map[string]any{"folder": "agents", "item": SpecFileName}}, true},
 		{events.Event{Type: events.ItemFinished, Data: map[string]any{"folder": "agents", "item": "notes.md"}}, false},
 		{events.Event{Type: events.ItemFinished, Data: map[string]any{"folder": "other", "item": SpecFileName}}, false},
+		{events.Event{Type: events.ItemFinished, Data: map[string]any{"folder": agentsFolderID, "item": "skills/demo/SKILL.md"}}, true},
+		{events.Event{Type: events.LocalIndexUpdated, Data: map[string]any{"folder": agentsFolderID, "filenames": []string{ReportsDir + "/device.json"}}}, false},
 	}
 	for _, c := range cases {
 		if got := target.concerns(c.ev); got != c.want {

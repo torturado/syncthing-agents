@@ -187,6 +187,13 @@ li.hidden-xs:hover, .navbar-link:hover, .navbar-link:focus {
 
 
 /* modal dialogs */
+#agentcfg, .agentcfg-summary {
+    --agentcfg-danger: #ff8989;
+    --agentcfg-success: #6cd994;
+    --agentcfg-warning: #ffc462;
+    --agentcfg-link: #75c4ff;
+}
+
 .modal-header {
     border-bottom-color: #222 !important;
 }

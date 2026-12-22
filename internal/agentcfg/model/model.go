@@ -23,11 +23,15 @@ const (
 	Antigravity Agent = "antigravity"
 	Claude      Agent = "claude"
 	Codex       Agent = "codex"
+	Cursor      Agent = "cursor"
+	Droid       Agent = "droid"
+	OpenCode    Agent = "opencode"
+	Pi          Agent = "pi"
 	T3Code      Agent = "t3code"
 )
 
 // Agents lists every supported agent in report order.
-var Agents = []Agent{Antigravity, Claude, Codex, T3Code}
+var Agents = []Agent{Antigravity, Claude, Codex, Cursor, Droid, OpenCode, Pi, T3Code}
 
 // ExpandsVariables reports whether the agent replaces ${VAR} in its MCP
 // server configuration with the variable's value. Antigravity sends the
@@ -85,15 +89,16 @@ func NewField(kind FieldKind, name, path, value string) Field {
 }
 
 type MCPServer struct {
-	Agent   Agent
-	Name    string
-	Scope   string
-	Source  string
-	URL     string
-	Command string
-	Args    []string
-	Enabled bool
-	Fields  []Field
+	Agent     Agent
+	Name      string
+	Scope     string
+	Source    string
+	Transport string
+	URL       string
+	Command   string
+	Args      []string
+	Enabled   bool
+	Fields    []Field
 }
 
 type Hook struct {
@@ -171,6 +176,8 @@ func (groups HookGroups) Hooks(agent Agent, source string) []Hook {
 // FileEdit is a change to one configuration file that apply would write.
 type FileEdit struct {
 	Path string
+	// LinkTarget creates a missing symlink without replacing an existing path.
+	LinkTarget string
 	// Before is the content the edit was computed from; nil when the file
 	// does not exist yet.
 	Before []byte

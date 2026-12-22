@@ -15,12 +15,14 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	agentcfglib "github.com/syncthing/syncthing/internal/agentcfg"
 	"github.com/syncthing/syncthing/internal/slogutil"
 	"github.com/syncthing/syncthing/lib/config"
 	stfs "github.com/syncthing/syncthing/lib/fs"
@@ -250,6 +252,9 @@ type FleetMember struct {
 	// Error says why this device's report is not shared, or why a peer's
 	// report could not be read.
 	Error string `json:"error"`
+	// Differences are computed on the reader. A shared file cannot
+	// change the result of this device's own check.
+	Differences []string `json:"differences,omitempty"`
 
 	id protocol.DeviceID
 }
@@ -285,13 +290,69 @@ func (s *Service) Fleet() ([]FleetMember, error) {
 		}
 		return []FleetMember{self}, nil
 	}
+	seen := make(map[protocol.DeviceID]bool, len(peers))
 	for i := range peers {
-		peers[i].Name = deviceName(cfg, peers[i].id)
+		peer := &peers[i]
+		seen[peer.id] = true
+		peer.Name = deviceName(cfg, peer.id)
+		if peer.Status != nil {
+			peer.Differences = differences(st.Report, peer.Status.Report)
+		}
+	}
+	for _, id := range syncPeers(cfg, myID) {
+		if !seen[id] {
+			peers = append(peers, FleetMember{DeviceID: id.String(), Name: deviceName(cfg, id), id: id, Error: "No report received from this device"})
+		}
 	}
 	slices.SortFunc(peers, func(a, b FleetMember) int {
 		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.DeviceID, b.DeviceID))
 	})
 	return append([]FleetMember{self}, peers...), nil
+}
+
+// Each device checks the servers applicable to its own host and roles.
+// Compare the common input, not totals that depend on installed clients.
+func differences(local, remote *agentcfglib.Report) []string {
+	if local == nil || remote == nil || local.Coverage == nil || remote.Coverage == nil {
+		return []string{"Comparison unavailable until both devices report coverage"}
+	}
+	a, b := local.Coverage, remote.Coverage
+	var diff []string
+	if a.Spec != b.Spec {
+		diff = append(diff, "Different agentcfg spec")
+	}
+	if !maps.Equal(a.Instructions, b.Instructions) {
+		diff = append(diff, "Different global instruction files")
+	}
+	if !slices.Equal(a.Links, b.Links) {
+		diff = append(diff, "Different skill links")
+	}
+	for agent, names := range a.Servers {
+		if other, ok := b.Servers[agent]; !ok {
+			diff = append(diff, "Only checked locally: "+string(agent))
+		} else if !slices.Equal(names, other) {
+			diff = append(diff, "Different enabled MCP servers for "+string(agent))
+		}
+	}
+	for agent := range b.Servers {
+		if _, ok := a.Servers[agent]; !ok {
+			diff = append(diff, "Only checked on this peer: "+string(agent))
+		}
+	}
+	for name, digest := range a.Skills {
+		if other, ok := b.Skills[name]; !ok {
+			diff = append(diff, "Missing skill "+name)
+		} else if other != digest {
+			diff = append(diff, "Different skill "+name)
+		}
+	}
+	for name := range b.Skills {
+		if _, ok := a.Skills[name]; !ok {
+			diff = append(diff, "Extra skill "+name)
+		}
+	}
+	slices.Sort(diff)
+	return diff
 }
 
 // readReports reads the reports in a folder of every device but ours.

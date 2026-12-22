@@ -144,6 +144,71 @@ table.table-condensed td.no-overflow-ellipse {
     white-space: normal;
 }
 
+/* Keep the actions in place as reports arrive or a device expands. */
+#agentcfg .agentcfg-with-fleet {
+    height: clamp(12em, 100vh - 230px, 36em);
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+}
+
+#agentcfg .modal-header {
+    margin-bottom: 0;
+}
+
+#agentcfg .agentcfg-notice {
+    min-height: 1.5em;
+}
+
+@media (max-width: 767px) {
+    #agentcfg .agentcfg-notice {
+        min-height: 4.5em;
+    }
+}
+
+#agentcfg .btn:focus-visible {
+    outline: 2px solid currentColor !important;
+    outline-offset: -2px;
+}
+
+#agentcfg .text-muted {
+    color: inherit;
+}
+
+#agentcfg .text-danger,
+.agentcfg-summary .text-danger {
+    color: var(--agentcfg-danger, #a32626);
+}
+
+#agentcfg .text-success,
+.agentcfg-summary .text-success {
+    color: var(--agentcfg-success, #196637);
+}
+
+#agentcfg .text-warning,
+.agentcfg-summary .text-warning {
+    color: var(--agentcfg-warning, #855400);
+}
+
+table.agentcfg-fleet td,
+table.agentcfg-fleet th,
+table.agentcfg-fleet .btn-link {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+table.agentcfg-fleet .btn-link {
+    max-width: 100%;
+    text-align: start;
+    padding: 0;
+    font-size: inherit;
+    color: var(--agentcfg-link, #146499);
+}
+
+table.agentcfg-fleet .btn-link:focus,
+table.agentcfg-fleet .btn-link:hover {
+    color: inherit;
+}
+
 table.table-auto {
 	table-layout: auto;
 }

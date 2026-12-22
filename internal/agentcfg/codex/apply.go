@@ -115,6 +115,9 @@ func planConfig(path string, desired spec.Spec, allowed func(string) bool) (*mod
 		for _, name := range update {
 			existing, _ := current[name].(map[string]any)
 			wanted, _ := want[name].decoded.(map[string]any)
+			if existing["enabled"] == true {
+				wanted["enabled"] = true
+			}
 			// An owned key that already has the spec's value keeps its line,
 			// and the comment on it.
 			unchanged := func(key string) bool {
@@ -201,7 +204,7 @@ type renderedServer struct {
 
 // ownedKeys are the keys of a server table that the spec describes. Others,
 // such as startup_timeout_sec or enabled_tools, are kept on update.
-var ownedKeys = []string{"url", "http_headers", "env_http_headers", "bearer_token", "bearer_token_env_var", "command", "args", "env", "env_vars"}
+var ownedKeys = []string{"url", "http_headers", "env_http_headers", "bearer_token", "bearer_token_env_var", "command", "args", "env", "env_vars", "enabled"}
 
 // renderServers returns the Codex servers declared for this machine as TOML
 // tables, and decoded for comparison with the file.
@@ -328,6 +331,10 @@ func diffServers(current map[string]any, want map[string]renderedServer) (change
 func owned(entry map[string]any) map[string]any {
 	kept := map[string]any{}
 	for key, value := range entry {
+		// Codex enables servers by default. An explicit true already matches.
+		if key == "enabled" && value == true {
+			continue
+		}
 		if slices.Contains(ownedKeys, key) {
 			kept[key] = value
 		}

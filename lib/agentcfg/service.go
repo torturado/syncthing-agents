@@ -16,6 +16,7 @@ package agentcfg
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -431,7 +432,14 @@ func signature(st Status) string {
 			findings[i] = strings.Join([]string{string(f.Severity), string(f.Agent), f.Rule, f.Source, f.Location, f.Message}, "\x00")
 		}
 		slices.Sort(findings)
-		parts = append(parts, "report")
+		// JSON sorts map keys. A clean run can still have a new spec,
+		// changed skill text or a different set of installed clients.
+		coverage, err := json.Marshal(st.Report.Coverage)
+		if err != nil {
+			parts = append(parts, err.Error())
+		}
+		parts = append(parts, "report", st.Report.Host, string(coverage),
+			fmt.Sprint(st.Report.MCPServers, st.Report.Hooks, st.Report.Plugins))
 		parts = append(parts, findings...)
 	}
 	return strings.Join(parts, "\x01")
@@ -546,7 +554,7 @@ func findSpec(cfg config.Configuration) (specTarget, error) {
 }
 
 // concerns reports whether a LocalIndexUpdated or ItemFinished event is
-// about the spec. While no single spec is found, any folder's root spec
+// about the spec or shared skills. While no single spec is found, any folder's root spec
 // concerns it.
 func (t specTarget) concerns(ev events.Event) bool {
 	data, ok := ev.Data.(map[string]any)
@@ -562,6 +570,12 @@ func (t specTarget) concerns(ev events.Event) bool {
 		if name, ok := data["item"].(string); ok {
 			names = []string{name}
 		}
+	}
+	if folder == agentsFolderID && slices.ContainsFunc(names, func(name string) bool {
+		name = filepath.ToSlash(name)
+		return name == "skills" || strings.HasPrefix(name, "skills/") || name == "AGENTS.md"
+	}) {
+		return true
 	}
 	if t.path == "" {
 		return slices.Contains(names, SpecFileName)

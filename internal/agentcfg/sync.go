@@ -61,6 +61,10 @@ func SyncFolders(opts Options) ([]SyncFolder, error) {
 			exclude = file.Sync.Exclude
 		}
 	}
+	return syncFolders(home, exclude), nil
+}
+
+func syncFolders(home string, exclude map[string][]string) []SyncFolder {
 	folders := []SyncFolder{
 		{Name: "agents", Label: "Agents", Path: filepath.Join(home, ".agents"), Ignore: agentsJunk},
 		{Name: string(model.Claude), Label: "Claude Code", Path: claude.PathsFor(home).ConfigDir, Ignore: only(claude.Shared)},
@@ -70,7 +74,7 @@ func SyncFolders(opts Options) ([]SyncFolder, error) {
 	for i, f := range folders {
 		folders[i].Ignore = append(append([]string{}, exclude[f.Name]...), f.Ignore...)
 	}
-	return folders, nil
+	return folders
 }
 
 // only returns the patterns that sync the given entries of a directory and

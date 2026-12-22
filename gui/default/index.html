@@ -359,6 +359,7 @@
               <p ng-if="agentcfgState(agentcfg.status) == 'drift'"><span translate>The AI coding agents on this device differ from the spec.</span> {{agentcfg.status.report.errors}} <span translate>errors</span></p>
               <p ng-if="agentcfg.status.error">{{agentcfg.status.error}}</p>
               <p ng-if="agentcfg.status.syncError">{{agentcfg.status.syncError}}</p>
+              <p ng-if="agentcfg.status.applyError">{{agentcfg.status.applyError}}</p>
             </div>
             <div class="panel-footer">
               <button type="button" class="btn btn-sm btn-default pull-right" ng-click="showAgentcfg()">
@@ -821,8 +822,9 @@
                     <tr ng-if="agentcfgEnabled()">
                       <th><span class="fas fa-fw fa-terminal"></span>&nbsp;<span translate>Agent Configuration</span></th>
                       <td class="text-right">
-                        <a href="" ng-click="showAgentcfg()" ng-switch="agentcfgSummary(agentcfg.status)">
-                          <span ng-switch-when="ok" class="text-success" translate>In Sync</span>
+                        <a href="" class="agentcfg-summary" ng-click="showAgentcfg()" ng-switch="agentcfgSummary(agentcfg.status)">
+                          <span ng-switch-when="ok" class="text-success" translate>Checks passed</span>
+                          <span ng-switch-when="warning" class="text-warning" translate>Warnings</span>
                           <span ng-switch-when="drift" class="text-danger">{{agentcfg.status.report.errors}} <span translate>errors</span></span>
                           <span ng-switch-when="error" class="text-danger" translate>Error</span>
                           <span ng-switch-when="nospec" class="text-muted" translate>No Spec</span>

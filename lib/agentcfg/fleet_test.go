@@ -11,12 +11,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/syncthing/syncthing/internal/db"
 	"github.com/syncthing/syncthing/lib/config"
+	"github.com/syncthing/syncthing/lib/events"
 	"github.com/syncthing/syncthing/lib/protocol"
 )
 
@@ -208,6 +210,47 @@ func TestFleetSharesReportsThroughTheSpecFolder(t *testing.T) {
 	if _, err := env.svc.Fleet(); !errors.Is(err, errFleetDisabled) {
 		t.Errorf("Fleet while disabled: %v; want %v", err, errFleetDisabled)
 	}
+}
+
+func TestFleetComparesCleanReportsAndShowsMissingDevices(t *testing.T) {
+	env := newTestEnv(t, func(cfg *config.Configuration) {
+		cfg.Options.AgentcfgFleetEnabled = true
+		cfg.Options.AgentcfgApply = "off"
+		cfg.Devices = append(cfg.Devices, config.DeviceConfiguration{DeviceID: peerID, Name: "peer", AgentcfgSync: true})
+	})
+	spec := filepath.Join(env.folder, SpecFileName)
+	writeFile(t, spec, "[sync.exclude]\nagents = [\"/skills/private\"]\n")
+	env.start(t)
+	own := env.reportPath(protocol.LocalDeviceID)
+	waitFor(t, "first shared inventory", func() bool {
+		st, ok := sharedStatus(t, own)
+		return ok && reportErrors(st) == 0 && st.Report.Coverage != nil
+	})
+	fleet, err := env.svc.Fleet()
+	if err != nil || len(fleet) != 2 || fleet[1].Status != nil || fleet[1].Error == "" {
+		t.Fatalf("missing peer: %+v, %v", fleet, err)
+	}
+	writeFile(t, env.reportPath(peerID), readFile(t, own))
+	writeFile(t, spec, "[sync.exclude]\nagents = [\"/skills/private\", \"/notes\"]\n")
+	env.evLogger.Log(events.ItemFinished, map[string]any{"folder": "agents", "item": SpecFileName})
+	waitFor(t, "clean spec change", func() bool {
+		fleet, err := env.svc.Fleet()
+		return err == nil && len(fleet) == 2 && slices.Contains(fleet[1].Differences, "Different agentcfg spec")
+	})
+	writeFile(t, filepath.Join(env.home, ".agents", "skills", "private", "SKILL.md"), "private")
+	writeFile(t, filepath.Join(env.home, ".agents", "skills", "demo", "SKILL.md"), "first")
+	env.evLogger.Log(events.ItemFinished, map[string]any{"folder": agentsFolderID, "item": "skills/demo/SKILL.md"})
+	waitFor(t, "shared skills", func() bool {
+		st, ok := sharedStatus(t, own)
+		return ok && st.Report != nil && len(st.Report.Coverage.Skills) == 1 && st.Report.Coverage.Skills["demo"] != ""
+	})
+	writeFile(t, env.reportPath(peerID), readFile(t, own))
+	writeFile(t, filepath.Join(env.home, ".agents", "skills", "demo", "SKILL.md"), "other")
+	env.evLogger.Log(events.ItemFinished, map[string]any{"folder": agentsFolderID, "item": "skills/demo/SKILL.md"})
+	waitFor(t, "same name, different content", func() bool {
+		fleet, err := env.svc.Fleet()
+		return err == nil && len(fleet) == 2 && slices.Equal(fleet[1].Differences, []string{"Different skill demo"})
+	})
 }
 
 func TestFleetDoesNotShareFromAReceiveOnlyFolder(t *testing.T) {
