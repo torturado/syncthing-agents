@@ -822,7 +822,7 @@
                     <tr ng-if="agentcfgEnabled()">
                       <th><span class="fas fa-fw fa-terminal"></span>&nbsp;<span translate>Agent Configuration</span></th>
                       <td class="text-right">
-                        <a href="" ng-click="showAgentcfg()" ng-switch="agentcfgSummary(agentcfg.status)">
+                        <a href="" class="agentcfg-summary" ng-click="showAgentcfg()" ng-switch="agentcfgSummary(agentcfg.status)">
                           <span ng-switch-when="ok" class="text-success" translate>Checks passed</span>
                           <span ng-switch-when="warning" class="text-warning" translate>Warnings</span>
                           <span ng-switch-when="drift" class="text-danger">{{agentcfg.status.report.errors}} <span translate>errors</span></span>

@@ -1723,10 +1723,13 @@ angular.module('syncthing.core')
             if (member.error || !status || status.error || status.syncError || status.applyError) {
                 return 'error';
             }
-            if (!status.report || !status.report.coverage) {
+            if (status.report && status.report.errors) {
+                return 'drift';
+            }
+            if (!status.report || !status.report.coverage || !$scope.agentcfg.localCoverage) {
                 return 'unknown';
             }
-            if (status.report.errors || (member.differences && member.differences.length)) {
+            if (member.differences && member.differences.length) {
                 return 'drift';
             }
             return status.report.warnings ? 'warning' : 'ok';
@@ -1736,9 +1739,9 @@ angular.module('syncthing.core')
             if ($scope.agentcfg.refreshing) {
                 return;
             }
-            $scope.agentcfg.fleetError = null;
             if (!$scope.agentcfgFleetEnabled()) {
                 $scope.agentcfg.fleet = null;
+                $scope.agentcfg.fleetError = null;
                 return;
             }
             $scope.agentcfg.refreshing = true;
@@ -1748,15 +1751,20 @@ angular.module('syncthing.core')
                     return;
                 }
                 var previous = $scope.agentcfg.fleet || [];
+                $scope.agentcfg.localCoverage = false;
                 data.forEach(function (member) {
-                    member._open = previous.some(function (old) {
+                    var report = member.status && member.status.report;
+                    member._open = !!report && previous.some(function (old) {
                         return old.deviceID === member.deviceID && old._open;
                     });
-                    var report = member.status && member.status.report;
                     if (report && report.coverage) {
-                        member.skillCount = Object.keys(report.coverage.skills || {}).length;
+                        member.skills = Object.keys(report.coverage.skills || {}).sort();
+                        if (member.self) {
+                            $scope.agentcfg.localCoverage = true;
+                        }
                     }
                 });
+                $scope.agentcfg.fleetError = null;
                 $scope.agentcfg.fleet = data;
             }).error(function (data) {
                 $scope.agentcfg.fleetError = data;
@@ -1826,14 +1834,20 @@ angular.module('syncthing.core')
                 return;
             }
             $scope.agentcfg.busy = true;
-            $scope.agentcfg.applied = null;
-            $scope.agentcfg.applyError = null;
             $http.post(urlbase + '/agentcfg/apply' + (dryRun ? '?dryrun=true' : '')).success(function (data) {
+                $scope.agentcfg.applyError = null;
                 $scope.agentcfg.applied = data;
             }).error(function (data) {
+                $scope.agentcfg.applied = null;
                 $scope.agentcfg.applyError = data;
             }).finally(function () {
                 $scope.agentcfg.busy = false;
+                $timeout(function () {
+                    var result = document.querySelector('#agentcfg.in .agentcfg-result');
+                    if (result) {
+                        result.scrollIntoView({block: 'nearest'});
+                    }
+                }, 0, false);
                 if (!dryRun) {
                     refreshAgentcfg();
                     $scope.refreshAgentcfgFleet();

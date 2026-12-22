@@ -1,5 +1,5 @@
 <modal id="agentcfg" status="{{agentcfgSummary(agentcfg.status) == 'ok' ? 'default' : 'warning'}}" icon="fas fa-terminal" heading="{{'Agent Configuration' | translate}}" large="yes" closeable="yes">
-  <div class="modal-body">
+  <div class="modal-body" ng-class="{'agentcfg-with-fleet': agentcfgFleetEnabled()}">
     <h4 translate>This Device</h4>
     <p ng-if="agentcfg.status.spec">
       <span translate>Spec</span>: <code>{{agentcfg.status.spec}}</code>
@@ -51,7 +51,7 @@
       <span ng-repeat="file in agentcfg.status.lastApply.files"><code>{{file.path}}</code>{{$last ? '' : ', '}}</span>
     </p>
 
-    <div ng-if="agentcfg.applied">
+    <div class="agentcfg-result" ng-if="agentcfg.applied" aria-busy="{{!!agentcfg.busy}}" role="status">
       <h5 ng-if="!agentcfg.applied.written" translate>Changes that apply would make</h5>
       <h5 ng-if="agentcfg.applied.written" translate>Changes written</h5>
       <p ng-if="agentcfg.applied.files.length == 0" translate>Nothing to change.</p>
@@ -64,7 +64,7 @@
         </li>
       </ul>
     </div>
-    <p ng-if="agentcfg.applyError" class="text-danger">{{agentcfg.applyError}}</p>
+    <p ng-if="agentcfg.applyError" class="agentcfg-result text-danger" role="alert">{{agentcfg.applyError}}</p>
 
     <div ng-if="agentcfgFleetEnabled()">
       <hr/>
@@ -74,10 +74,13 @@
           <span class="fas fa-refresh"></span>&nbsp;<span translate>Refresh</span>
         </button>
       </h4>
-      <p ng-if="agentcfg.fleetError" class="text-danger">{{agentcfg.fleetError}}</p>
-      <p ng-if="!agentcfg.fleet && !agentcfg.fleetError" translate>Loading...</p>
-      <p class="help-block" ng-if="agentcfg.fleet" translate>Reports update when results change. Select a device to see its enabled MCP servers and skill coverage.</p>
-      <table class="table table-condensed agentcfg-fleet" ng-if="agentcfg.fleet">
+      <p class="agentcfg-notice" role="status">
+        <span ng-if="agentcfg.fleetError" class="text-danger">{{agentcfg.fleetError}}</span>
+        <span ng-if="!agentcfg.fleetError && !agentcfg.fleet" translate>Loading...</span>
+        <span ng-if="!agentcfg.fleetError && agentcfg.fleet.length === 0" translate>No reports received.</span>
+        <span ng-if="!agentcfg.fleetError && agentcfg.fleet.length" translate>Reports update when results change. Select a device to see its skills and enabled MCP servers.</span>
+      </p>
+      <table class="table table-condensed agentcfg-fleet" ng-if="agentcfg.fleet.length">
         <thead>
           <tr>
             <th translate>Device</th>
@@ -88,11 +91,11 @@
         <tbody ng-repeat="member in agentcfg.fleet track by member.deviceID">
           <tr>
             <td>
-              <button type="button" class="btn btn-link btn-xs" ng-if="member.status" ng-click="member._open = !member._open" aria-expanded="{{!!member._open}}">
+              <button type="button" class="btn btn-link btn-xs" ng-if="member.status.report" ng-click="member._open = !member._open" aria-expanded="{{!!member._open}}">
                 <span class="fas fa-fw" ng-class="member._open ? 'fa-minus-square' : 'fa-plus-square'" aria-hidden="true"></span>
                 {{member.name || member.deviceID.substr(0, 7)}}
               </button>
-              <span ng-if="!member.status">{{member.name || member.deviceID.substr(0, 7)}}</span>
+              <span ng-if="!member.status.report">{{member.name || member.deviceID.substr(0, 7)}}</span>
               <small ng-if="member.self" class="text-muted" translate>(this device)</small>
             </td>
             <td ng-if="!member.status" class="text-danger" colspan="2">{{member.error}}</td>
@@ -100,10 +103,9 @@
               <span ng-switch-when="ok" class="text-success" translate>Checks passed</span>
               <span ng-switch-when="drift" class="text-danger" translate>Differs</span>
               <span ng-switch-when="error" class="text-danger" translate>Error</span>
-              <span ng-switch-when="warning" class="text-warning" translate>Warnings</span>
-              <span ng-switch-default class="text-muted" translate>Unverified</span>
+              <span ng-switch-when="unknown" class="text-muted" translate>Unverified</span>
               <div ng-if="member.status.report.errors"><span translate>Errors</span> {{member.status.report.errors}}</div>
-              <div ng-if="member.status.report.warnings"><span translate>Warnings</span> {{member.status.report.warnings}}</div>
+              <div ng-if="member.status.report.warnings" class="text-warning"><span translate>Warnings</span> {{member.status.report.warnings}}</div>
             </td>
             <td ng-if="member.status">{{member.status.report.checked_at | date:"yyyy-MM-dd HH:mm:ss"}}</td>
           </tr>
@@ -119,7 +121,8 @@
             <td colspan="3">
               <div ng-repeat="diff in member.differences" class="text-warning">{{diff}}</div>
               <div ng-if="member.status.report.coverage">
-                <strong translate>Shared skill definitions</strong> {{member.skillCount}}
+                <strong translate>Shared skill definitions</strong> {{member.skills.length}}
+                <div ng-if="member.skills.length">{{member.skills.join(', ')}}</div>
                 <div ng-if="member.status.report.coverage.skill_links.length">
                   <span translate>Linked skills excluded from content comparison</span>
                   {{member.status.report.coverage.skill_links.join(', ')}}
@@ -139,10 +142,10 @@
     </div>
   </div>
   <div class="modal-footer">
-    <button type="button" class="btn btn-default btn-sm" ng-click="agentcfgApply(true)" ng-disabled="agentcfg.busy">
+    <button type="button" class="btn btn-default btn-sm" ng-click="agentcfgApply(true)" aria-disabled="{{!!agentcfg.busy}}" ng-class="{disabled: agentcfg.busy}">
       <span class="fas fa-eye"></span>&nbsp;<span translate>Preview Changes</span>
     </button>
-    <button type="button" class="btn btn-warning btn-sm" ng-click="agentcfgApply(false)" ng-disabled="agentcfg.busy">
+    <button type="button" class="btn btn-warning btn-sm" ng-click="agentcfgApply(false)" aria-disabled="{{!!agentcfg.busy}}" ng-class="{disabled: agentcfg.busy}">
       <span class="fas fa-check"></span>&nbsp;<span translate>Apply Spec</span>
     </button>
     <button type="button" class="btn btn-default btn-sm" data-dismiss="modal">
