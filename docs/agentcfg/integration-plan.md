@@ -348,6 +348,22 @@ changed since 2.1.5, so the packaged binary can take the database back.
       under 1 s, and T3 Code listed it again without a restart;
     - the T3 Code servers on all six have `KEENABLE_API_KEY` and `COOLIFY_TOKEN` in their
       environment, so they can expand the references.
+- **Fleet coverage, 2026-12-22:** the five online Linux machines run the static
+  Syncthing build `v2.1.8-dev.50.g7b25e263` and the CLI from the same commit
+  (`7b25e2639`, PR torturado/syncthing-agents#25). The laptop was offline.
+  Each machine keeps its previous binaries beside the new ones with the suffix
+  `.prev-00eb4b52`.
+  - Four previews were empty. On one server, the local configuration directory
+    needed its owner corrected for the restricted service. The first restart
+    rolled back. After a private backup and a repeat preview, automatic apply
+    removed the two approved undeclared Cursor entries.
+  - All five services reconnected to each other with automatic apply enabled.
+    Each received the same five coverage reports. The shared spec, global
+    instructions and 68 shared skill definitions matched across devices.
+    Every check reported zero errors and warnings and every repeat plan was empty.
+  - T3 Code had two common enabled MCP servers and one additional server on
+    the desktop. Client installations varied. These checks cover files on disk.
+    Runtime authentication and tool availability depend on each session.
 
 ## Rules for keeping the fork cheap
 
