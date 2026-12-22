@@ -70,7 +70,7 @@
       <hr/>
       <h4>
         <span translate>Fleet</span>
-        <button type="button" class="btn btn-default btn-xs pull-right" ng-click="refreshAgentcfgFleet()" aria-disabled="{{!!agentcfg.refreshing}}" ng-class="{disabled: agentcfg.refreshing}">
+        <button type="button" class="btn btn-default btn-xs pull-right" ng-click="refreshAgentcfgFleet()" aria-disabled="{{!!agentcfg.refreshing}}" ng-class="{disabled: !!agentcfg.refreshing}">
           <span class="fas fa-refresh"></span>&nbsp;<span translate>Refresh</span>
         </button>
       </h4>

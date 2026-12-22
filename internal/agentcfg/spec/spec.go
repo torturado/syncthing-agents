@@ -235,6 +235,22 @@ func (s Server) AppliesTo(agent model.Agent) bool {
 	return len(s.Agents) == 0 || slices.Contains(s.Agents, agent)
 }
 
+// TransportType is the explicit type required by the client's MCP format.
+func (s Server) TransportType(agent model.Agent) string {
+	switch agent {
+	case model.OpenCode:
+		if s.URL != "" {
+			return "remote"
+		}
+		return "local"
+	case model.Droid:
+		if s.URL != "" {
+			return "http"
+		}
+	}
+	return ""
+}
+
 // validate checks one layer. shared holds the top-level servers when the
 // layer is a role or a host, and is nil for the top level itself.
 func (layer Layer) validate(prefix, path string, shared map[string]Server) error {

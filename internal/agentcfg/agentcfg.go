@@ -194,7 +194,17 @@ func write(edits []model.FileEdit, runDir string, changes []FileChange) error {
 			if err := os.MkdirAll(filepath.Dir(edit.Path), 0o700); err != nil {
 				return err
 			}
-			if err := os.Symlink(edit.LinkTarget, edit.Path); errors.Is(err, os.ErrExist) {
+			// A relative link starts at the physical parent, which can be
+			// elsewhere when the config directory is itself a symlink.
+			parent, err := filepath.EvalSymlinks(filepath.Dir(edit.Path))
+			if err != nil {
+				return err
+			}
+			target, err := filepath.Rel(parent, edit.LinkTarget)
+			if err != nil {
+				target = edit.LinkTarget
+			}
+			if err := os.Symlink(target, edit.Path); errors.Is(err, os.ErrExist) {
 				return files.ErrChanged
 			} else if err != nil {
 				return err

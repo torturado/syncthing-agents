@@ -1706,14 +1706,24 @@ angular.module('syncthing.core')
             return status.report.errors > 0 ? 'drift' : 'ok';
         };
 
+        var latestAgentcfgReport;
         function refreshAgentcfg() {
             if (!$scope.agentcfgEnabled()) {
+                latestAgentcfgReport = null;
                 $scope.agentcfg.status = null;
                 return;
             }
-            $http.get(urlbase + '/agentcfg/report').success(function (data) {
-                $scope.agentcfg.status = data;
-            }).error($scope.emitHTTPError);
+            var request = $http.get(urlbase + '/agentcfg/report');
+            latestAgentcfgReport = request;
+            request.success(function (data) {
+                if (request === latestAgentcfgReport && $scope.agentcfgEnabled()) {
+                    $scope.agentcfg.status = data;
+                }
+            }).error(function (data, status, headers, config) {
+                if (request === latestAgentcfgReport && $scope.agentcfgEnabled()) {
+                    $scope.emitHTTPError(data, status, headers, config);
+                }
+            });
         }
 
         $scope.$on(Events.AGENT_CONFIG_CHANGED, refreshAgentcfg);
@@ -1735,17 +1745,23 @@ angular.module('syncthing.core')
             return status.report.warnings ? 'warning' : 'ok';
         };
 
-        $scope.refreshAgentcfgFleet = function () {
-            if ($scope.agentcfg.refreshing) {
+        $scope.refreshAgentcfgFleet = function (afterApply) {
+            if ($scope.agentcfg.refreshing && !afterApply) {
                 return;
             }
             if (!$scope.agentcfgFleetEnabled()) {
+                $scope.agentcfg.refreshing = null;
                 $scope.agentcfg.fleet = null;
                 $scope.agentcfg.fleetError = null;
                 return;
             }
-            $scope.agentcfg.refreshing = true;
-            $http.get(urlbase + '/agentcfg/fleet').success(function (data) {
+            // Apply supersedes a pending read, including its error and cleanup.
+            var request = $http.get(urlbase + '/agentcfg/fleet');
+            $scope.agentcfg.refreshing = request;
+            request.success(function (data) {
+                if ($scope.agentcfg.refreshing !== request) {
+                    return;
+                }
                 if (!$scope.agentcfgFleetEnabled()) {
                     $scope.agentcfg.fleet = null;
                     return;
@@ -1767,9 +1783,13 @@ angular.module('syncthing.core')
                 $scope.agentcfg.fleetError = null;
                 $scope.agentcfg.fleet = data;
             }).error(function (data) {
-                $scope.agentcfg.fleetError = data;
+                if ($scope.agentcfg.refreshing === request) {
+                    $scope.agentcfg.fleetError = data;
+                }
             }).finally(function () {
-                $scope.agentcfg.refreshing = false;
+                if ($scope.agentcfg.refreshing === request) {
+                    $scope.agentcfg.refreshing = null;
+                }
             });
         };
 
@@ -1850,7 +1870,7 @@ angular.module('syncthing.core')
                 }, 0, false);
                 if (!dryRun) {
                     refreshAgentcfg();
-                    $scope.refreshAgentcfgFleet();
+                    $scope.refreshAgentcfgFleet(true);
                 }
             });
         };

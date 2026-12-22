@@ -94,6 +94,7 @@ func inspectClients(home string, desired spec.Spec) (model.Inventory, []model.Fi
 }
 
 type clientServer struct {
+	Type        string
 	URL         string
 	Command     json.RawMessage
 	Args        []string
@@ -112,7 +113,7 @@ var (
 func (c jsonClient) server(name string, entry clientServer) (model.MCPServer, error) {
 	s := model.MCPServer{
 		Agent: c.agent, Name: name, Scope: "user", Source: c.path,
-		URL: entry.URL, Args: entry.Args,
+		URL: entry.URL, Args: entry.Args, Transport: entry.Type,
 		Enabled: !entry.Disabled && (entry.Enabled == nil || *entry.Enabled),
 	}
 	if len(entry.Command) > 0 {
@@ -168,20 +169,16 @@ func (c jsonClient) render(server spec.Server) (jsonedit.Object, error) {
 		return out
 	}
 	entry := map[string]any{}
+	if transport := server.TransportType(c.agent); transport != "" {
+		entry["type"] = transport
+	}
 	switch {
 	case server.URL != "":
 		entry["url"] = server.URL
 		if len(server.Headers) > 0 {
 			entry["headers"] = values(server.Headers)
 		}
-		switch c.agent {
-		case model.OpenCode:
-			entry["type"] = "remote"
-		case model.Droid:
-			entry["type"] = "http"
-		}
 	case c.agent == model.OpenCode:
-		entry["type"] = "local"
 		entry["command"] = append([]string{server.Command}, server.Args...)
 		if len(server.Env) > 0 {
 			entry["environment"] = values(server.Env)

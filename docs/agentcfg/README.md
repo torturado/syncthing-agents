@@ -174,7 +174,7 @@ reconciliation. Check client-specific overrides if a shared skill is shadowed.
 |---|---|---|
 | `missing-server` | error | A declared server is not configured or not enabled. |
 | `skill-path` | error | Claude's personal skills directory does not point to the shared collection. |
-| `server-mismatch` | error | A declared server points at a different URL or command, or its headers, environment or arguments differ from the spec. |
+| `server-mismatch` | error | A declared server uses the wrong transport type, URL, command, headers, environment or arguments. |
 | `undeclared-server` | error | An enabled server is not in the spec, in any scope, including one a plugin brings. |
 | `undeclared-hook` | error | A hook is not in the spec, such as one reinstalled by another tool or carried by a plugin. |
 | `undeclared-plugin` | error | A Claude Code plugin is enabled machine-wide but not in the spec. |
@@ -222,7 +222,8 @@ target in managed settings is left there; neither is added to `~/.claude.json`, 
 already there is corrected too, since the user scope also applies outside the home directory. Within a
 server, only the keys the spec describes are written (URL, command, arguments, headers,
 environment), so options such as a Codex `startup_timeout_sec`, and comments in its table, are
-kept. An undeclared Codex server with `enabled = false` is left alone, as `check` does. Hooks are only removed, never added, because
+kept. A declared Codex server with `enabled = false` is re-enabled. An undeclared
+disabled server is left alone. Hooks are only removed, never added, because
 the spec lists the hooks allowed, not where they go. Plugins and managed files are reported but
 never changed.
 

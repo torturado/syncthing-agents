@@ -89,15 +89,16 @@ func NewField(kind FieldKind, name, path, value string) Field {
 }
 
 type MCPServer struct {
-	Agent   Agent
-	Name    string
-	Scope   string
-	Source  string
-	URL     string
-	Command string
-	Args    []string
-	Enabled bool
-	Fields  []Field
+	Agent     Agent
+	Name      string
+	Scope     string
+	Source    string
+	Transport string
+	URL       string
+	Command   string
+	Args      []string
+	Enabled   bool
+	Fields    []Field
 }
 
 type Hook struct {

@@ -132,10 +132,19 @@ func (c *Coverage) skills(dir string, matcher *ignore.Matcher) error {
 		return err
 	}
 	defer root.Close()
+	// WalkDir follows its starting path even when that path is a link.
+	info, err := root.Lstat("skills")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		c.Links = append(c.Links, "skills")
+		return nil
+	}
 	return fs.WalkDir(root.FS(), "skills", func(name string, d fs.DirEntry, err error) error {
-		if name == "skills" && errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
 		if err != nil {
 			return err
 		}
@@ -146,7 +155,7 @@ func (c *Coverage) skills(dir string, matcher *ignore.Matcher) error {
 			return nil
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
-			if filepath.Dir(name) == "skills" || d.Name() == "SKILL.md" || name == "skills" {
+			if filepath.Dir(name) == "skills" || d.Name() == "SKILL.md" {
 				c.Links = append(c.Links, strings.TrimPrefix(name, "skills/"))
 			}
 			return nil
@@ -195,11 +204,7 @@ func claudeSkillLink(home string) (*model.FileEdit, error) {
 	edit := &model.FileEdit{Path: dest}
 	_, err = os.Lstat(dest)
 	if errors.Is(err, fs.ErrNotExist) {
-		target, err := filepath.Rel(dir, shared)
-		if err != nil {
-			target = shared
-		}
-		edit.LinkTarget = target
+		edit.LinkTarget = shared
 		edit.Changes = []string{"link Claude skills to the shared skills directory"}
 		return edit, nil
 	}

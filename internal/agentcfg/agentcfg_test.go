@@ -489,6 +489,33 @@ func TestSharedSkillsLinkIsAdditive(t *testing.T) {
 	if again, err := agentcfg.Apply(t.Context(), opts); err != nil || again.Written {
 		t.Fatalf("repeated write: %+v, %v", again, err)
 	}
+	// A user's Claude config may live in a dotfiles checkout.
+	config := filepath.Join(home, "dotfiles", "claude")
+	if err := os.MkdirAll(config, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(home, "claude-link")
+	if err := os.Symlink(config, alias); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", alias)
+	if _, err := agentcfg.Apply(t.Context(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(alias, "skills", "sample", "SKILL.md")); err != nil || string(data) != "test skill" {
+		t.Errorf("shared skill through linked config: %s, %v", data, err)
+	}
+	root := filepath.Join(home, ".agents", "skills")
+	if err := os.Rename(root, root+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("skills.saved", root); err != nil {
+		t.Fatal(err)
+	}
+	report, err := agentcfg.Check(t.Context(), opts)
+	if err != nil || len(report.Coverage.Skills) != 0 || !slices.Equal(report.Coverage.Links, []string{"skills"}) {
+		t.Fatalf("linked root: %+v, %v", report.Coverage, err)
+	}
 }
 
 func TestSharedServersReachInstalledClients(t *testing.T) {
@@ -542,6 +569,15 @@ env = { SEARCH_API_KEY = "${SEARCH_API_KEY}" }
 			t.Errorf("%s enabled servers: %q", client, names)
 		}
 	}
+	for path, transport := range map[string]string{paths[1]: "http", paths[3]: "remote"} {
+		file := filepath.Join(home, path)
+		writeTestFile(t, file, strings.Replace(readFile(t, file), `"`+transport+`"`, `"local"`, 1))
+	}
+	assertFindings(t, findings(t, opts), []string{"droid error server-mismatch search", "opencode error server-mismatch search"})
+	if _, err := agentcfg.Apply(t.Context(), opts); err != nil {
+		t.Fatal(err)
+	}
+	assertFindings(t, findings(t, opts), nil)
 	// Older OpenCode installations use a flat map. A disabled server
 	// outside the spec must survive, even when removing another server.
 	openCode := filepath.Join(home, paths[3])
@@ -855,6 +891,8 @@ func TestApplyCorrectsServersWhereTheyAreAndKeepsTheirOptions(t *testing.T) {
 	// Approving all servers does not override an explicit rejection.
 	settings := `{ "enableAllProjectMcpServers": true, "disabledMcpjsonServers": ["unapproved"] }`
 	codex := strings.Replace(codexText(t, home), "[mcp_servers.search]\n", "[mcp_servers.search]\n# kept by hand\nstartup_timeout_sec = 30\n", 1)
+	codex = strings.Replace(codex, "[mcp_servers.deploy]\n", "[mcp_servers.deploy]\nenabled = false\n", 1)
+	codex += "\n[mcp_servers.extra]\nenabled = false\ncommand = \"offline\"\n"
 	codex = strings.Replace(codex, `env_http_headers = { "X-API-Key" = "SEARCH_API_KEY" }`, `env_http_headers = { "X-API-Key" = "SEARCH_API_KEY" } # unchanged, so kept`, 1)
 	for path, content := range map[string]string{".mcp.json": mcpJSON, ".claude/settings.json": settings, ".codex/config.toml": codex} {
 		if err := os.WriteFile(filepath.Join(home, path), []byte(content), 0o644); err != nil {
@@ -889,6 +927,9 @@ func TestApplyCorrectsServersWhereTheyAreAndKeepsTheirOptions(t *testing.T) {
 	}
 	if after := codexText(t, home); !strings.Contains(after, "# kept by hand\n") || !strings.Contains(after, "startup_timeout_sec = 30\n") || !strings.Contains(after, "# unchanged, so kept") {
 		t.Errorf("Codex server option or comment lost:\n%s", after)
+	}
+	if !strings.Contains(codexText(t, home), "[mcp_servers.extra]\nenabled = false") {
+		t.Error("disabled undeclared Codex server lost")
 	}
 }
 

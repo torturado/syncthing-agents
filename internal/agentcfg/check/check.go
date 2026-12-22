@@ -190,7 +190,7 @@ func writtenFieldFindings(server model.MCPServer, want spec.Server, declared boo
 	return findings
 }
 
-// fieldsDiffer names the headers, variables and arguments of a configured
+// fieldsDiffer names the transport, headers, variables and arguments of a configured
 // server that do not match the spec. Values are compared by digest and never
 // reported. Header names are compared without case, as HTTP does.
 func fieldsDiffer(want spec.Server, server model.MCPServer) []string {
@@ -210,6 +210,9 @@ func fieldsDiffer(want spec.Server, server model.MCPServer) []string {
 		}
 	}
 	var differ []string
+	if transport := want.TransportType(server.Agent); transport != "" && transport != server.Transport {
+		differ = append(differ, "type")
+	}
 	compare := func(kind string, want, have sums) {
 		names := slices.Sorted(maps.Keys(want))
 		for name := range have {
