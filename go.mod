@@ -39,6 +39,7 @@ require (
 	github.com/shirou/gopsutil/v4 v4.26.9
 	github.com/syncthing/notify v0.0.0-20250528144937-c7027d4f7465
 	github.com/syndtr/goleveldb v1.0.1-0.20220721030215-126854af5e6d
+	github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af
 	github.com/thejerf/suture/v4 v4.0.6
 	github.com/urfave/cli v1.22.17
 	github.com/vitrun/qart v0.0.0-20160531060029-bf64b92db6b0

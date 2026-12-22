@@ -1718,23 +1718,60 @@ angular.module('syncthing.core')
 
         $scope.$on(Events.AGENT_CONFIG_CHANGED, refreshAgentcfg);
 
+        $scope.agentcfgMemberState = function (member) {
+            var status = member.status;
+            if (member.error || !status || status.error || status.syncError || status.applyError) {
+                return 'error';
+            }
+            if (!status.report || !status.report.coverage) {
+                return 'unknown';
+            }
+            if (status.report.errors || (member.differences && member.differences.length)) {
+                return 'drift';
+            }
+            return status.report.warnings ? 'warning' : 'ok';
+        };
+
         $scope.refreshAgentcfgFleet = function () {
-            $scope.agentcfg.fleet = null;
-            $scope.agentcfg.fleetError = null;
-            if (!$scope.agentcfgFleetEnabled()) {
+            if ($scope.agentcfg.refreshing) {
                 return;
             }
+            $scope.agentcfg.fleetError = null;
+            if (!$scope.agentcfgFleetEnabled()) {
+                $scope.agentcfg.fleet = null;
+                return;
+            }
+            $scope.agentcfg.refreshing = true;
             $http.get(urlbase + '/agentcfg/fleet').success(function (data) {
+                if (!$scope.agentcfgFleetEnabled()) {
+                    $scope.agentcfg.fleet = null;
+                    return;
+                }
+                var previous = $scope.agentcfg.fleet || [];
+                data.forEach(function (member) {
+                    member._open = previous.some(function (old) {
+                        return old.deviceID === member.deviceID && old._open;
+                    });
+                    var report = member.status && member.status.report;
+                    if (report && report.coverage) {
+                        member.skillCount = Object.keys(report.coverage.skills || {}).length;
+                    }
+                });
                 $scope.agentcfg.fleet = data;
             }).error(function (data) {
                 $scope.agentcfg.fleetError = data;
+            }).finally(function () {
+                $scope.agentcfg.refreshing = false;
             });
         };
 
-        // agentcfgSummary is agentcfgState, or 'error' while a folder of
-        // agent configuration cannot be shared.
+        // A clean spec check can still have an apply or sharing error.
         $scope.agentcfgSummary = function (status) {
-            return status && status.syncError ? 'error' : $scope.agentcfgState(status);
+            if (status && (status.syncError || status.applyError)) {
+                return 'error';
+            }
+            var state = $scope.agentcfgState(status);
+            return state === 'ok' && status.report.warnings ? 'warning' : state;
         };
 
         // isAgentcfgSyncFolder reports whether a folder is one that agentcfg
@@ -1785,15 +1822,22 @@ angular.module('syncthing.core')
         // agentcfgApply writes the spec, or with dryRun shows what it would
         // write.
         $scope.agentcfgApply = function (dryRun) {
+            if ($scope.agentcfg.busy) {
+                return;
+            }
             $scope.agentcfg.busy = true;
+            $scope.agentcfg.applied = null;
             $scope.agentcfg.applyError = null;
             $http.post(urlbase + '/agentcfg/apply' + (dryRun ? '?dryrun=true' : '')).success(function (data) {
-                $scope.agentcfg.busy = false;
                 $scope.agentcfg.applied = data;
-                refreshAgentcfg();
             }).error(function (data) {
-                $scope.agentcfg.busy = false;
                 $scope.agentcfg.applyError = data;
+            }).finally(function () {
+                $scope.agentcfg.busy = false;
+                if (!dryRun) {
+                    refreshAgentcfg();
+                    $scope.refreshAgentcfgFleet();
+                }
             });
         };
 

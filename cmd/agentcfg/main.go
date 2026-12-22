@@ -94,9 +94,14 @@ type commonFlags struct {
 
 func newFlags(name, home string) commonFlags {
 	set := flag.NewFlagSet(name, flag.ContinueOnError)
+	// Honor existing installations, including a temporarily dangling link.
+	path := filepath.Join(configDir(home), "spec.toml")
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		path = filepath.Join(home, ".agents", "agentcfg.toml")
+	}
 	return commonFlags{
 		set:      set,
-		spec:     set.String("spec", filepath.Join(configDir(home), "spec.toml"), "desired-state file"),
+		spec:     set.String("spec", path, "desired-state file"),
 		host:     set.String("host", "", "use this [hosts] entry instead of matching the hostname and tailnet name"),
 		json:     set.Bool("json", false, "print the report as JSON"),
 		identity: set.String("identity", filepath.Join(configDir(home), "identity.txt"), "this machine's age identity"),
@@ -130,6 +135,12 @@ func runCheck(ctx context.Context, args []string, home string, stdout io.Writer)
 			fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%s\t%s\n", finding.Agent, finding.Severity, finding.Rule, shorten(finding.Source, home), finding.Location, finding.Message)
 		}
 		out.Flush()
+		if c := report.Coverage; c != nil {
+			fmt.Fprintf(stdout, "Shared skill definitions: %d, links outside the comparison: %d\n", len(c.Skills), len(c.Links))
+			for _, agent := range slices.Sorted(maps.Keys(c.Servers)) {
+				fmt.Fprintf(stdout, "%s (%d enabled): %s\n", agent, len(c.Servers[agent]), strings.Join(c.Servers[agent], ", "))
+			}
+		}
 		host := report.Host
 		if host == "" {
 			host = "none"

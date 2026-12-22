@@ -15,10 +15,12 @@
 package spec
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"maps"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -96,6 +98,7 @@ type Gateway struct {
 type File struct {
 	Layer
 
+	digest      string
 	Roles       map[string]Layer `toml:"roles"`
 	Hosts       map[string]Host  `toml:"hosts"`
 	Sync        Sync             `toml:"sync"`
@@ -104,6 +107,9 @@ type File struct {
 
 // Spec is the desired state of one machine after merging its layers.
 type Spec struct {
+	// Digest identifies the complete spec before host-specific overrides.
+	Digest string
+	Sync   Sync
 	// Host is the [hosts] entry that matched, or empty when none did.
 	Host       string
 	MCPServers map[string]Server
@@ -115,7 +121,12 @@ type Spec struct {
 
 func Load(path string) (File, error) {
 	var f File
-	meta, err := toml.DecodeFile(path, &f)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return f, err
+	}
+	f.digest = fmt.Sprintf("%x", sha256.Sum256(data))
+	meta, err := toml.Decode(string(data), &f)
 	if err != nil {
 		return f, err
 	}
@@ -175,7 +186,7 @@ func (f File) Resolve(names []string) (Spec, error) {
 		return Spec{}, fmt.Errorf("no [hosts] entry matches this machine (%v); add one, or select it with --host", names)
 	}
 
-	s := Spec{MCPServers: map[string]Server{}, Hooks: map[model.Agent][]string{}, Plugins: map[model.Agent][]string{}, Gateway: f.Antigravity.Gateway}
+	s := Spec{Digest: f.digest, Sync: f.Sync, MCPServers: map[string]Server{}, Hooks: map[model.Agent][]string{}, Plugins: map[model.Agent][]string{}, Gateway: f.Antigravity.Gateway}
 	s.add(f.Layer)
 	if len(matched) == 1 {
 		s.Host = matched[0]
@@ -276,8 +287,8 @@ func (layer Layer) validate(prefix, path string, shared map[string]Server) error
 		if !slices.Contains(model.Agents, agent) {
 			return fmt.Errorf("%s: %shooks: unknown agent %q", path, prefix, agent)
 		}
-		if agent == model.T3Code {
-			return fmt.Errorf("%s: %shooks: t3code has no hooks", path, prefix)
+		if agent != model.Claude && agent != model.Codex && agent != model.Antigravity {
+			return fmt.Errorf("%s: %shooks: hooks for %s are not supported", path, prefix, agent)
 		}
 	}
 	for agent := range layer.Plugins {
@@ -298,7 +309,11 @@ func (s Sync) validate(path string) error {
 			return fmt.Errorf("%s: unknown folder; the synced folders are %s", where, strings.Join(model.SyncFolders, ", "))
 		}
 		for _, pattern := range patterns {
-			bare := pattern
+			// Syncthing trims each line before interpreting its prefixes.
+			bare := strings.TrimSpace(pattern)
+			if bare != pattern {
+				return fmt.Errorf("%s: remove surrounding whitespace from %q", where, pattern)
+			}
 			for {
 				rest, ok := strings.CutPrefix(bare, "(?i)")
 				if !ok {

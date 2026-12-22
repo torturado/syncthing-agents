@@ -1,5 +1,8 @@
 # Plan: agentcfg built into the Syncthing fork, torturado/syncthing-agents
 
+The initial design below is historical. See the [current configuration guide](README.md)
+for the in-tree library, automatic apply rules and supported agents.
+
 Status, 2026-11-20:
 - Phase A is implemented in agentcfg (PR torturado/agentcfg#1, in the deleted repository).
 - Phase B is implemented in the fork (PR torturado/syncthing-agents#7).

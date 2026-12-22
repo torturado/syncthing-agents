@@ -78,6 +78,7 @@ type Report struct {
 	MCPServers int       `json:"mcp_servers_read"`
 	Hooks      int       `json:"hooks_read"`
 	Plugins    int       `json:"plugins_read"`
+	Coverage   *Coverage `json:"coverage,omitempty"`
 }
 
 // OK reports whether the machine matches the spec.
@@ -107,7 +108,7 @@ func Check(ctx context.Context, opts Options) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	inv, err := inventory(opts.Home)
+	inv, _, err := inventory(opts.Home, desired)
 	if err != nil {
 		return Report{}, err
 	}
@@ -115,9 +116,14 @@ func Check(ctx context.Context, opts Options) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
+	covered, skillFindings, err := coverage(opts.Home, desired, inv)
+	if err != nil {
+		return Report{}, err
+	}
 	report := Report{
 		SchemaVersion: SchemaVersion, CheckedAt: time.Now().UTC(), Spec: opts.SpecPath, Host: desired.Host,
-		Findings:   append(check.Run(desired, inv), gatewayFindings...),
+		Coverage:   covered,
+		Findings:   slices.Concat(check.Run(desired, inv), gatewayFindings, skillFindings),
 		MCPServers: len(inv.MCPServers), Hooks: len(inv.Hooks), Plugins: len(inv.Plugins),
 	}
 	if report.Findings == nil {
@@ -184,6 +190,17 @@ func Apply(ctx context.Context, opts Options) (ApplyReport, error) {
 
 func write(edits []model.FileEdit, runDir string, changes []FileChange) error {
 	for i, edit := range edits {
+		if edit.LinkTarget != "" {
+			if err := os.MkdirAll(filepath.Dir(edit.Path), 0o700); err != nil {
+				return err
+			}
+			if err := os.Symlink(edit.LinkTarget, edit.Path); errors.Is(err, os.ErrExist) {
+				return files.ErrChanged
+			} else if err != nil {
+				return err
+			}
+			continue
+		}
 		backup, err := files.Write(edit.Path, edit.Before, edit.After, edit.Mode, runDir)
 		if err != nil {
 			return err
@@ -200,7 +217,11 @@ func WatchPaths(opts Options) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.Concat(antigravity.WatchPaths(home), claude.WatchPaths(home), codex.WatchPaths(home), t3code.WatchPaths(home)), nil
+	paths := slices.Concat(antigravity.WatchPaths(home), claude.WatchPaths(home), codex.WatchPaths(home), t3code.WatchPaths(home), instructionPaths(home))
+	for _, client := range jsonClients(home) {
+		paths = append(paths, client.paths()...)
+	}
+	return paths, nil
 }
 
 // DefaultHostNames are the machine's hostname, without and with its domain,
@@ -281,20 +302,23 @@ func homeDir(home string) (string, error) {
 	return os.UserHomeDir()
 }
 
-func inventory(home string) (model.Inventory, error) {
-	var inv model.Inventory
+func inventory(home string, desired spec.Spec) (model.Inventory, []model.FileEdit, error) {
+	inv, edits, err := inspectClients(home, desired)
+	if err != nil {
+		return inv, nil, err
+	}
 	for _, read := range []func(string) (model.Inventory, error){antigravity.Inventory, claude.Inventory, codex.Inventory, t3code.Inventory} {
 		agentInv, err := read(home)
 		if err != nil {
-			return inv, err
+			return inv, nil, err
 		}
 		inv.Merge(agentInv)
 	}
-	return inv, nil
+	return inv, edits, nil
 }
 
 func plan(home string, desired spec.Spec) ([]model.FileEdit, error) {
-	inv, err := inventory(home)
+	inv, clientEdits, err := inventory(home, desired)
 	if err != nil {
 		return nil, err
 	}
@@ -314,7 +338,14 @@ func plan(home string, desired spec.Spec) ([]model.FileEdit, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.Concat(antigravityEdits, claudeEdits, codexEdits, t3codeEdits), nil
+	link, err := claudeSkillLink(home)
+	if err != nil {
+		return nil, err
+	}
+	if link != nil && link.LinkTarget != "" {
+		clientEdits = append(clientEdits, *link)
+	}
+	return slices.Concat(antigravityEdits, claudeEdits, codexEdits, t3codeEdits, clientEdits), nil
 }
 
 func applyReport(opts Options, desired spec.Spec, edits []model.FileEdit, written bool) ApplyReport {

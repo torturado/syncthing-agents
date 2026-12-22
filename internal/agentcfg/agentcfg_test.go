@@ -59,6 +59,7 @@ func copyHome(t *testing.T, fixture string) string {
 
 func options(t *testing.T, home, specPath, host string) agentcfg.Options {
 	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("CODEX_HOME", "")
 	return agentcfg.Options{SpecPath: specPath, Home: home, HostNames: []string{host}, BackupDir: filepath.Join(t.TempDir(), "backups")}
@@ -451,6 +452,131 @@ models = ["gemini-4-neon", "claude-opus-5-5"]
 		t.Errorf("environment file = %q; want no variables", got)
 	}
 	assertFindings(t, findings(t, options(t, home, baseSpec, "desktop")), nil)
+}
+
+func TestSharedSkillsLinkIsAdditive(t *testing.T) {
+	home := t.TempDir()
+	opts := options(t, home, filepath.Join(home, "spec.toml"), "desktop")
+	writeTestFile(t, opts.SpecPath, "")
+	shared := filepath.Join(home, ".agents", "skills", "sample", "SKILL.md")
+	writeTestFile(t, shared, "test skill")
+	link := filepath.Join(home, ".claude", "skills")
+	assertFindings(t, findings(t, opts), []string{"claude error skill-path skills"})
+	plan, err := agentcfg.Plan(t.Context(), opts)
+	if err != nil || len(plan.Files) != 1 || plan.Files[0].Path != link {
+		t.Fatalf("plan %+v, %v", plan, err)
+	}
+	if _, err := os.Lstat(link); !os.IsNotExist(err) {
+		t.Fatalf("dry run wrote link: %v", err)
+	}
+	writeTestFile(t, filepath.Join(link, "mine", "SKILL.md"), "keep")
+	if result, err := agentcfg.Apply(t.Context(), opts); err != nil || result.Written {
+		t.Fatalf("overwrote local skills: %+v, %v", result, err)
+	}
+	if err := os.Rename(link, link+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agentcfg.Apply(t.Context(), opts); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skip("symlinks unavailable:", err)
+		}
+		t.Fatal(err)
+	}
+	if data := readFile(t, filepath.Join(link, "sample", "SKILL.md")); data != "test skill" {
+		t.Fatal("shared skill unavailable")
+	}
+	assertFindings(t, findings(t, opts), nil)
+	if again, err := agentcfg.Apply(t.Context(), opts); err != nil || again.Written {
+		t.Fatalf("repeated write: %+v, %v", again, err)
+	}
+}
+
+func TestSharedServersReachInstalledClients(t *testing.T) {
+	home := t.TempDir()
+	opts := options(t, home, filepath.Join(home, "spec.toml"), "desktop")
+	t.Setenv("SEARCH_API_KEY", "local-value")
+	writeTestFile(t, opts.SpecPath, `[mcp_servers.search]
+url = "https://example.com/mcp"
+headers = { "X-API-Key" = "${SEARCH_API_KEY}" }
+[mcp_servers.files]
+command = "files"
+args = ["a b", "c"]
+env = { SEARCH_API_KEY = "${SEARCH_API_KEY}" }
+`)
+	paths := []string{".cursor/mcp.json", ".factory/mcp.json", ".pi/agent/mcp.json", ".config/opencode/opencode.jsonc"}
+	for _, path := range paths {
+		data := `{"mcpServers":{"search":{"url":"https://old.example.com","timeout":50},"off":{"disabled":true}}}`
+		if strings.HasSuffix(path, ".jsonc") {
+			data = "// preferences\n" + `{"theme":"light","mcp":{"servers":{"off":{"disabled":true}}},}`
+		}
+		writeTestFile(t, filepath.Join(home, path), data)
+	}
+	before := snapshot(t, home)
+	plan, err := agentcfg.Plan(t.Context(), opts)
+	if err != nil || len(plan.Files) != 6 || !maps.Equal(before, snapshot(t, home)) {
+		t.Fatalf("plan = %+v, %v", plan, err)
+	}
+	if _, err := agentcfg.Apply(t.Context(), opts); err != nil {
+		t.Fatal(err)
+	}
+	assertFindings(t, findings(t, opts), nil)
+	for i, path := range paths {
+		data := readFile(t, filepath.Join(home, path))
+		ref := []string{"${env:SEARCH_API_KEY}", "${SEARCH_API_KEY}", "${SEARCH_API_KEY}", "{env:SEARCH_API_KEY}"}[i]
+		if strings.Count(data, ref) != 2 || strings.Contains(data, "local-value") || !strings.Contains(data, `"off"`) {
+			t.Errorf("%s: wrong references or disabled server lost: %s", path, data)
+		}
+		if i == 3 && !strings.Contains(data, "// preferences") || i != 3 && !strings.Contains(data, `"timeout"`) {
+			t.Errorf("%s: local settings lost: %s", path, data)
+		}
+	}
+	if again, err := agentcfg.Apply(t.Context(), opts); err != nil || len(again.Files) > 0 {
+		t.Fatalf("second apply = %+v, %v", again, err)
+	}
+	report, err := agentcfg.Check(t.Context(), opts)
+	if err != nil || report.Coverage == nil || len(report.Coverage.Servers) != 6 {
+		t.Fatalf("coverage: %+v, %v", report.Coverage, err)
+	}
+	for client, names := range report.Coverage.Servers {
+		if !slices.Equal(names, []string{"files", "search"}) {
+			t.Errorf("%s enabled servers: %q", client, names)
+		}
+	}
+	// Older OpenCode installations use a flat map. A disabled server
+	// outside the spec must survive, even when removing another server.
+	openCode := filepath.Join(home, paths[3])
+	writeTestFile(t, openCode, `{"mcp":{"old":{"type":"local","command":["old"]},"off":{"enabled":false}}}`)
+	if _, err := agentcfg.Apply(t.Context(), opts); err != nil {
+		t.Fatal(err)
+	}
+	data := readFile(t, openCode)
+	if strings.Contains(data, `"old"`) || !strings.Contains(data, `"off"`) || strings.Contains(data, `"servers"`) {
+		t.Fatalf("flat OpenCode configuration: %s", data)
+	}
+	assertFindings(t, findings(t, opts), nil)
+	writeTestFile(t, filepath.Join(home, ".config", "opencode", "opencode.json"), "{}")
+	if _, err := agentcfg.Plan(t.Context(), opts); err == nil {
+		t.Fatal("guessed which global OpenCode file to edit")
+	}
+	if err := os.Remove(filepath.Join(home, ".config", "opencode", "opencode.json")); err != nil {
+		t.Fatal(err)
+	}
+	original := readFile(t, opts.SpecPath)
+	for _, bad := range []string{
+		"[mcp_servers.a-b]\ncommand='a'\n[mcp_servers.a_b]\ncommand='b'\n",
+		"[mcp_servers.extra]\ncommand='extra'\nagents=['pi']\nenv={MODE='!echo'}\n",
+		"[mcp_servers.extra]\ncommand='extra'\nagents=['cursor']\nenv={MODE='${MODE:-a}'}\n",
+	} {
+		writeTestFile(t, opts.SpecPath, original+bad)
+		if _, err := agentcfg.Apply(t.Context(), opts); err == nil {
+			t.Fatal("applied unsupported server")
+		}
+	}
+	writeTestFile(t, opts.SpecPath, original)
+	writeTestFile(t, filepath.Join(home, paths[3]), "{")
+	if _, err := agentcfg.Apply(t.Context(), opts); err == nil {
+		t.Fatal("applied unreadable OpenCode configuration")
+	}
 }
 
 func TestT3CodeGetsTheSpecServersAndKeepsItsSettings(t *testing.T) {
