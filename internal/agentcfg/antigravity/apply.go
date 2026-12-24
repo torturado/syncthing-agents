@@ -7,8 +7,10 @@
 package antigravity
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/syncthing/syncthing/internal/agentcfg/jsonedit"
@@ -22,8 +24,8 @@ import (
 var ownedKeys = []string{"serverUrl", "url", "headers", "command", "args", "env", "disabled"}
 
 // Plan computes the edits that bring Antigravity to the spec: the servers
-// in ~/.gemini/config/mcp_config.json, the hooks in hooks.json and the
-// gateway environment file. Other keys of a server entry, such as
+// in ~/.gemini/config/mcp_config.json, the shared skills path in skills.json,
+// the hooks in hooks.json and the gateway environment file. Other keys of a server entry, such as
 // timeoutSeconds or enabledTools, are kept.
 //
 // Antigravity does not expand ${VAR}, so the values are written from lookup,
@@ -70,7 +72,17 @@ func Plan(home string, desired spec.Spec, inv model.Inventory, lookup func(strin
 		return nil, err
 	}
 	if edit != nil {
+		// Antigravity requires expanded credentials even when the previous
+		// file was an empty, world-readable template.
+		edit.Mode = 0o600
 		edits = append(edits, *edit)
+	}
+	skills, err := PlanSkills(home)
+	if err != nil {
+		return nil, err
+	}
+	if skills != nil {
+		edits = append(edits, *skills)
 	}
 
 	before, err := os.ReadFile(paths.Hooks)
@@ -99,6 +111,59 @@ func Plan(home string, desired spec.Spec, inv model.Inventory, lookup func(strin
 		edits = append(edits, *gatewayEdit)
 	}
 	return edits, nil
+}
+
+// PlanSkills registers the shared collection alongside Antigravity's native
+// skills. Existing entries can have filters, so never add another entry
+// for the same directory, even when it uses a different spelling.
+func PlanSkills(home string) (*model.FileEdit, error) {
+	shared := filepath.Join(home, ".agents", "skills")
+	info, err := os.Lstat(shared)
+	if errors.Is(err, os.ErrNotExist) || err == nil && !info.IsDir() {
+		return nil, nil //nolint:nilnil // no shared directory
+	}
+	if err != nil {
+		return nil, err
+	}
+	paths := PathsFor(home)
+	if native, err := os.Stat(paths.SkillsDir); err == nil && os.SameFile(info, native) {
+		return nil, nil //nolint:nilnil // native directory already links to the collection
+	}
+	return jsonedit.EditKey(paths.SkillsConfig, "entries", func(current json.RawMessage) (json.RawMessage, []string, error) {
+		var entries []json.RawMessage
+		if current != nil {
+			if err := json.Unmarshal(current, &entries); err != nil {
+				return nil, nil, err
+			}
+		}
+		base := filepath.Dir(paths.SkillsConfig)
+		for _, raw := range entries {
+			var entry struct {
+				Path string `json:"path"`
+			}
+			if err := json.Unmarshal(raw, &entry); err != nil {
+				return nil, nil, err
+			}
+			if entry.Path == "" {
+				return nil, nil, errors.New("missing skills entry path")
+			}
+			path := entry.Path
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(base, path)
+			}
+			if existing, err := os.Stat(path); err == nil && os.SameFile(info, existing) {
+				return current, nil, nil
+			}
+		}
+		// A client may link this file into a separate profile, changing
+		// the directory against which it resolves relative paths.
+		entry, err := jsonedit.Marshal(map[string]string{"path": shared})
+		if err != nil {
+			return nil, nil, err
+		}
+		value, err := jsonedit.Marshal(append(entries, entry))
+		return value, []string{"add the shared skills directory to Antigravity"}, err
+	})
 }
 
 // render is an expanded spec server as an mcp_config.json entry.

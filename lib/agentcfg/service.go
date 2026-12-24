@@ -571,9 +571,15 @@ func (t specTarget) concerns(ev events.Event) bool {
 			names = []string{name}
 		}
 	}
-	if folder == agentsFolderID && slices.ContainsFunc(names, func(name string) bool {
+	if slices.ContainsFunc(names, func(name string) bool {
 		name = filepath.ToSlash(name)
-		return name == "skills" || strings.HasPrefix(name, "skills/") || name == "AGENTS.md"
+		switch folder {
+		case agentsFolderID:
+			return name == "skills" || strings.HasPrefix(name, "skills/") || name == "AGENTS.md"
+		case SyncFolderPrefix + "gemini":
+			return name == "config/skills" || strings.HasPrefix(name, "config/skills/") || name == "GEMINI.md"
+		}
+		return false
 	}) {
 		return true
 	}

@@ -371,6 +371,68 @@ func TestAntigravityGetsTheValuesItCannotExpand(t *testing.T) {
 	}
 }
 
+func TestAntigravityLocalConfig(t *testing.T) {
+	home := t.TempDir()
+	opts := options(t, home, filepath.Join(home, "spec.toml"), "desktop")
+	writeTestFile(t, opts.SpecPath, `[mcp_servers.search]
+command = "search"
+agents = ["antigravity"]
+[mcp_servers.other]
+command = "other"
+agents = ["t3code"]
+[sync.exclude]
+gemini = ["/config/skills/private"]
+`)
+	config := filepath.Join(home, ".gemini", "config")
+	writeTestFile(t, filepath.Join(config, "skills", "demo", "SKILL.md"), "native")
+	writeTestFile(t, filepath.Join(config, "skills", "private", "SKILL.md"), "private")
+	// Synced files alone cannot identify a local installation.
+	assertFindings(t, findings(t, opts), nil)
+	mcp := filepath.Join(config, "mcp_config.json")
+	writeTestFile(t, mcp, `{"mcpServers":{}}`)
+	shared := filepath.Join(home, ".agents", "skills")
+	writeTestFile(t, filepath.Join(shared, "demo", "SKILL.md"), "shared")
+	manifest := filepath.Join(config, "skills.json")
+	assertFindings(t, findings(t, opts), []string{
+		"antigravity error missing-server mcp_servers.search",
+		"antigravity error skill-path skills",
+		"claude error skill-path skills",
+	})
+	if _, err := agentcfg.Plan(t.Context(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(manifest); !os.IsNotExist(err) {
+		t.Fatalf("plan wrote manifest: %v", err)
+	}
+	writeTestFile(t, manifest, `{"entries":[{"path":"local","exclude":["demo"]}],"custom":true}`)
+	writeTestFile(t, filepath.Join(home, ".claude", "skills", "mine", "SKILL.md"), "local")
+	if _, err := agentcfg.Apply(t.Context(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if !jsonEqual([]byte(readFile(t, mcp)), []byte(`{"mcpServers":{"search":{"command":"search"}}}`)) {
+		t.Fatal("wrong Antigravity servers")
+	}
+	if info, err := os.Stat(mcp); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("MCP file permissions: %v, %v", info, err)
+	}
+	want := `{"entries":[{"path":"local","exclude":["demo"]},{"path":` + string(mustJSON(shared)) + `}],"custom":true}`
+	if !jsonEqual([]byte(readFile(t, manifest)), []byte(want)) {
+		t.Fatalf("skills.json = %s", readFile(t, manifest))
+	}
+	assertFindings(t, findings(t, opts), []string{"claude error skill-path skills"})
+	if again, err := agentcfg.Apply(t.Context(), opts); err != nil || again.Written {
+		t.Fatalf("second apply: %+v, %v", again, err)
+	}
+	writeTestFile(t, manifest, `{"entries":[{"path":"../../.agents/skills","include_only":["demo"]}]}`)
+	if again, err := agentcfg.Apply(t.Context(), opts); err != nil || again.Written {
+		t.Fatalf("duplicate or unfiltered path: %+v, %v", again, err)
+	}
+	writeTestFile(t, manifest, `{"entries":false}`)
+	if _, err := agentcfg.Apply(t.Context(), opts); err == nil || readFile(t, manifest) != `{"entries":false}` {
+		t.Fatalf("invalid manifest: %v", err)
+	}
+}
+
 func TestAntigravityGatewayIsWrittenToTheEnvironment(t *testing.T) {
 	setVariables(t, true)
 	t.Setenv("GATEWAY_KEY", "gateway-value")
@@ -1037,7 +1099,11 @@ func TestSyncFoldersShareConfigurationOnlyAndExcludeWhatTheSpecSays(t *testing.T
 		}
 	}
 	// mcp_config.json holds the credentials apply writes for Antigravity.
-	for _, path := range []string{"config/mcp_config.json", "config/config.json", "config/projects/default-cli-project.json", "antigravity/conversations/a.db", "antigravity-cli/history.jsonl", "settings.json"} {
+	for _, path := range []string{
+		"config/mcp_config.json", "config/skills.json", "config/config.json", "config/projects/default-cli-project.json",
+		"config/skills/demo/node_modules/package/SKILL.md", "config/skills/demo/.git/config", "config/skills/demo/__pycache__/module.pyc",
+		"antigravity/conversations/a.db", "antigravity-cli/history.jsonl", "settings.json",
+	} {
 		if !matcher.Match(path).IsIgnored() {
 			t.Errorf("gemini folder syncs %s", path)
 		}

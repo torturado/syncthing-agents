@@ -10,10 +10,11 @@ written.
 
 Supported agents include Cursor, Factory Droid, OpenCode, Pi, Claude Code, Codex CLI,
 Antigravity (the app, the IDE and the `agy` CLI,
-which share `~/.gemini/config`) and T3 Code, whose server gives the MCP servers in its settings
-to every agent session it starts. Antigravity is checked only on a machine where it has run,
-that is, where `~/.gemini/antigravity`, `antigravity-cli` or `antigravity-ide` exists, and
-T3 Code only where `~/.t3/userdata` exists. T3 Code has no hooks or plugins, so the spec
+which share `~/.gemini/config`) and T3 Code. Agentcfg checks Antigravity when it finds
+`mcp_config.json` or `skills.json` in that directory, or a product directory under
+`~/.gemini` (`antigravity`, `antigravity-cli` or `antigravity-ide`). Syncthing can create
+`config/skills/` on any machine. T3 Code is checked where `~/.t3/userdata` exists.
+T3 Code has no hooks or plugins, so the spec
 accepts neither for it, and it takes only server names of up to 48 lowercase letters, digits,
 `-` and `_`, starting with a letter, other than `t3-code` and `t3-code-direct`.
 
@@ -115,7 +116,10 @@ otherwise. For Codex, a header must be exactly `${VAR}` (written as `env_http_he
 variable can only pass through under its own name.
 
 The MCP selectors are `antigravity`, `claude`, `codex`, `cursor`, `droid`, `opencode`,
-`pi` and `t3code`. Cursor, Droid, OpenCode and Pi use references in
+`pi` and `t3code`. To configure a server in both T3 Code and Antigravity's global
+`~/.gemini/config/mcp_config.json`, use `agents = ["t3code", "antigravity"]`.
+The `gemini` key in `[sync.exclude]` controls which files Syncthing transfers.
+Cursor, Droid, OpenCode and Pi use references in
 headers and environment values only, without defaults. Use unique Pi names after
 replacing hyphens with underscores. Pi interprets a leading `!` in those values as
 a command, so the adapter rejects it. Hooks are supported for Claude, Codex and
@@ -132,7 +136,7 @@ identical, with their Syncthing ignore patterns; the Syncthing fork shares them 
 | `agents` | `~/.agents` | Everything (skills, the spec, `secrets.age`), except `.git`, `node_modules` and Python caches. |
 | `claude` | `~/.claude` | `CLAUDE.md`, `settings.json`, `keybindings.json`, `agents/`, `commands/`, `output-styles/`, `rules/` and `themes/`. |
 | `codex` | `~/.codex` | `AGENTS.md`, `config.toml` and `rules/`. |
-| `gemini` | `~/.gemini` | What Antigravity loads globally: `GEMINI.md`, and `skills/`, `hooks.json`, `global_workflows/`, `agents/` and `plugins/` in `config/`. Not `config/mcp_config.json`, which holds the credentials `apply` writes, nor `config/config.json` and `config/projects/`, which hold per-machine settings, nor the `antigravity*` directories. |
+| `gemini` | `~/.gemini` | `GEMINI.md` and the `skills/`, `hooks.json`, `global_workflows/`, `agents/` and `plugins/` entries in `config/`. Skills use the same dependency and cache exclusions as `~/.agents`. The search paths in `config/skills.json` and credentials in `config/mcp_config.json` stay local. |
 
 Everything else in an agent's own directory, such as credentials, sessions, history, caches
 and databases, stays on each machine, including whatever a later version of the agent adds
@@ -155,25 +159,30 @@ published when results change, so the timestamp records the first check with tha
 result. Missing reports and older reports without coverage cannot confirm parity.
 
 The comparison uses SHA-256 over the spec before host selection, each shared
-`skills/**/SKILL.md` under `~/.agents`, and the global instruction file of each
-synced folder. It respects the folder exclusions. A change to a definition with
+`skills/**/SKILL.md` under `~/.agents` and `~/.gemini/config`, and the global instruction file of each
+synced folder. Antigravity's own definitions and links appear under `coverage.gemini`
+so identically named entries in the two collections can be compared independently.
+Older reports lack this comparison. Each folder's exclusions apply. A change to a definition with
 the same name and size still updates the report. Syncthing also transfers scripts
 and supporting files. The definition comparison covers the Markdown entry points
 only. Instruction links are compared by destination, skill links by name. Their
 external contents are outside the comparison.
 
-Codex, Cursor, Droid, OpenCode, Pi and Antigravity discover personal skills in
+Codex, Cursor, Droid, OpenCode and Pi discover personal skills in
 `~/.agents/skills`. T3 Code uses the selected provider. For Claude Code, `apply`
 creates a relative `skills` link in its config directory when that entry is missing
 and the shared directory exists. A separate local collection needs manual
-reconciliation. Check client-specific overrides if a shared skill is shadowed.
+reconciliation. Antigravity loads its own skills from `~/.gemini/config/skills/`.
+When the shared directory exists, `apply` registers it in the local
+`~/.gemini/config/skills.json` unless the native directory already links there.
+Check client-specific overrides if a shared skill is shadowed.
 
 ## What `check` reports
 
 | Rule | Severity | Meaning |
 |---|---|---|
 | `missing-server` | error | A declared server is not configured or not enabled. |
-| `skill-path` | error | Claude's personal skills directory does not point to the shared collection. |
+| `skill-path` | error | Claude needs a link to the shared collection or Antigravity needs a search path for it. |
 | `server-mismatch` | error | A declared server uses the wrong transport type, URL, command, headers, environment or arguments. |
 | `undeclared-server` | error | An enabled server is not in the spec, in any scope, including one a plugin brings. |
 | `undeclared-hook` | error | A hook is not in the spec, such as one reinstalled by another tool or carried by a plugin. |
@@ -205,6 +214,7 @@ query values, the value after a credential name (`Authorization: …`, `api_key=
 | `~/.claude/settings.json` | Hooks not in the spec are removed. Permissions, env and the rest are kept. |
 | `~/.codex/config.toml` | The `mcp_servers` tables it changes, and inline hook events. Never `projects` or the `hooks.state` trust store. Comments and other tables are kept. |
 | `~/.codex/hooks.json` | Hooks not in the spec are removed. |
+| `~/.gemini/config/skills.json` | Add the local absolute path to `~/.agents/skills` to `entries` when missing. Existing paths and their filters are kept. |
 | `~/.gemini/config/mcp_config.json` | `mcpServers`, with every `${VAR}` replaced by its value (see below). Disabled servers the spec does not declare are kept. |
 | `~/.gemini/config/hooks.json` | Hooks not in the spec are removed; a hook with `"enabled": false` is kept. |
 | `~/.config/environment.d/agentcfg-antigravity.conf` | The whole file: the `AGY_LLM_GATEWAY_*` variables of `[antigravity.gateway]`, or none once the spec drops it. |
@@ -230,9 +240,8 @@ never changed.
 Antigravity does not expand `${VAR}` in `mcp_config.json`: it would send `Bearer ${TOKEN}` as
 written. So `apply` writes the values, taken from the environment it runs in, which for the
 Syncthing service is the systemd user environment that `agentcfg secrets sync` fills. A
-declared server with a variable that is not set is left as it is, and `check` warns. The file
-is not synced, so the values stay on each machine; give it mode 0600 if it already exists, as
-`apply` keeps the mode of the files it rewrites.
+declared server with a variable that is not set is left as it is, and `check` warns.
+Each write of `mcp_config.json` uses mode 0600. The file stays on each machine.
 
 agy reads its gateway only from environment variables, or from
 `/etc/antigravity/admin_settings.json`, which needs root. So `apply` writes
@@ -249,8 +258,9 @@ including ones opened before then or over SSH, read it with:
 set -a; . ~/.config/environment.d/agentcfg-antigravity.conf; set +a
 ```
 
-Writes are atomic (temporary file and rename). A symlink is kept: the file it points to is
-written, with its mode. Before each run's first write the previous content is copied to
+Writes are atomic (temporary file and rename). For symlinks, `apply` writes to the target.
+Existing modes are preserved except for Antigravity's MCP and gateway files.
+Before each run's first write the previous content is copied to
 `$XDG_STATE_HOME/agentcfg/backups/<time>/`, and the last 20 runs are kept. If an agent rewrites
 a file while `apply` runs, `apply` plans again from the new content instead of overwriting it.
 Running `apply` twice changes nothing the second time.
@@ -321,7 +331,7 @@ folders, err := agentcfg.SyncFolders(opts) // folders to sync and their ignore p
 | Claude Code | `~/.claude/settings.json`, `~/.claude.json` (user and local MCP scopes only), `~/.mcp.json`, `/etc/claude-code/managed-settings.json`, `managed-settings.d/`, `managed-mcp.json`, and for each plugin enabled in those settings: `plugins/installed_plugins.json`, its `hooks/hooks.json`, `.mcp.json` and the hooks or servers its `plugin.json` adds. Honors `CLAUDE_CONFIG_DIR`. |
 | Codex CLI | `~/.codex/config.toml` (ignoring the `hooks.state` trust store), `~/.codex/hooks.json`, `/etc/codex/config.toml`. Honors `CODEX_HOME`. |
 | T3 Code | `~/.t3/userdata/settings.json`: its `mcpServers`, the servers T3 Code gives every session. A header or variable marked `sensitive` is kept in T3 Code's secret store, not in the file, so it is not reported as a written credential. Not the `mcpServers` of `projectSettingsOverrides`, nor a server started with another base directory (`--base-dir` or `T3CODE_HOME`). The file holds per-machine settings, so it is not synced. |
-| Antigravity | `~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json`, `~/.config/environment.d/agentcfg-antigravity.conf`, and for each plugin in `~/.gemini/config/plugins/` (a directory with a `plugin.json`): its `mcp_config.json`, whose servers are named `plugin:<plugin>:<server>`, and its `hooks.json`. Not workspace `.agents/` directories, nor the legacy per-product `mcp_config.json` files. |
+| Antigravity | `~/.gemini/config/mcp_config.json`, `~/.gemini/config/skills.json`, `~/.gemini/config/skills/`, `~/.gemini/config/hooks.json`, `~/.config/environment.d/agentcfg-antigravity.conf`, and for each plugin in `~/.gemini/config/plugins/` (a directory with a `plugin.json`): its `mcp_config.json`, whose servers are named `plugin:<plugin>:<server>`, and its `hooks.json`. Not workspace `.agents/` directories, nor the legacy per-product `mcp_config.json` files. |
 
 ## Development
 

@@ -188,6 +188,9 @@ func TestSpecTargetConcerns(t *testing.T) {
 		{events.Event{Type: events.ItemFinished, Data: map[string]any{"folder": "agents", "item": "notes.md"}}, false},
 		{events.Event{Type: events.ItemFinished, Data: map[string]any{"folder": "other", "item": SpecFileName}}, false},
 		{events.Event{Type: events.ItemFinished, Data: map[string]any{"folder": agentsFolderID, "item": "skills/demo/SKILL.md"}}, true},
+		{events.Event{Type: events.ItemFinished, Data: map[string]any{"folder": "agentcfg-gemini", "item": "config/skills/demo/SKILL.md"}}, true},
+		{events.Event{Type: events.LocalIndexUpdated, Data: map[string]any{"folder": "agentcfg-gemini", "filenames": []string{"config/skills"}}}, true},
+		{events.Event{Type: events.ItemFinished, Data: map[string]any{"folder": "agentcfg-gemini", "item": "skills/demo/SKILL.md"}}, false},
 		{events.Event{Type: events.LocalIndexUpdated, Data: map[string]any{"folder": agentsFolderID, "filenames": []string{ReportsDir + "/device.json"}}}, false},
 	}
 	for _, c := range cases {

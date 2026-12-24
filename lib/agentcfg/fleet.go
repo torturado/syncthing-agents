@@ -324,8 +324,11 @@ func differences(local, remote *agentcfglib.Report) []string {
 	if !maps.Equal(a.Instructions, b.Instructions) {
 		diff = append(diff, "Different global instruction files")
 	}
-	if !slices.Equal(a.Links, b.Links) {
-		diff = append(diff, "Different skill links")
+	diff = append(diff, skillDifferences(a.SkillCoverage, b.SkillCoverage, "")...)
+	if a.Gemini == nil || b.Gemini == nil {
+		diff = append(diff, "Antigravity skill comparison unavailable")
+	} else {
+		diff = append(diff, skillDifferences(*a.Gemini, *b.Gemini, "Antigravity ")...)
 	}
 	for agent, names := range a.Servers {
 		if other, ok := b.Servers[agent]; !ok {
@@ -339,19 +342,27 @@ func differences(local, remote *agentcfglib.Report) []string {
 			diff = append(diff, "Only checked on this peer: "+string(agent))
 		}
 	}
+	slices.Sort(diff)
+	return diff
+}
+
+func skillDifferences(a, b agentcfglib.SkillCoverage, prefix string) []string {
+	var diff []string
+	if !slices.Equal(a.Links, b.Links) {
+		diff = append(diff, "Different "+prefix+"skill links")
+	}
 	for name, digest := range a.Skills {
 		if other, ok := b.Skills[name]; !ok {
-			diff = append(diff, "Missing skill "+name)
+			diff = append(diff, "Missing "+prefix+"skill "+name)
 		} else if other != digest {
-			diff = append(diff, "Different skill "+name)
+			diff = append(diff, "Different "+prefix+"skill "+name)
 		}
 	}
 	for name := range b.Skills {
 		if _, ok := a.Skills[name]; !ok {
-			diff = append(diff, "Extra skill "+name)
+			diff = append(diff, "Extra "+prefix+"skill "+name)
 		}
 	}
-	slices.Sort(diff)
 	return diff
 }
 

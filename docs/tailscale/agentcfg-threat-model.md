@@ -38,13 +38,14 @@ Out of scope:
 1. The agents' configuration files in the Syncthing user's home:
    `~/.claude.json`, `~/.mcp.json` (or the file it links to),
    `~/.claude/settings.json`, `~/.codex/config.toml`, `~/.codex/hooks.json`,
-   `~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json`, the T3 Code
+   `~/.gemini/config/mcp_config.json`, `~/.gemini/config/skills.json`,
+   `~/.gemini/config/hooks.json`, the T3 Code
    user settings and the global MCP files for Cursor, Droid, OpenCode and Pi.
    An MCP server entry names a command that the agent
    runs, so writing these files is equivalent to running code as that user.
    Antigravity's `mcp_config.json` also holds credentials in clear, because
    Antigravity does not expand `${VAR}`: `apply` writes the values from its
-   environment. That file is never synced (A6), and keeps its mode.
+   environment. That file stays local (A6). Each write uses mode 0600.
 2. The folders of agent configuration: `~/.agents`, with the skills, the
    spec, `secrets.age` and the reports, and the configuration entries of
    `~/.claude`, `~/.codex` and `~/.gemini` (A6). Skills, hooks and MCP servers in them run
