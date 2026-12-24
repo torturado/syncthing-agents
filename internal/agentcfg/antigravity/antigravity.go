@@ -26,12 +26,9 @@ import (
 	"github.com/syncthing/syncthing/internal/agentcfg/model"
 )
 
-// Shared are the entries of ~/.gemini that are configuration a fleet can
-// share: the global rules and what Antigravity reads from config/. Not
-// config/mcp_config.json, into which apply writes credentials, nor what
-// belongs to one machine: config/config.json with its per-machine settings,
-// config/projects, and the antigravity* directories with conversations,
-// caches and installation IDs.
+// Shared lists the global rules and portable configuration in ~/.gemini.
+// MCP credentials, skill search paths, settings, projects and product
+// state belong to the local machine.
 var Shared = []string{
 	"GEMINI.md",
 	"config/agents", "config/global_workflows", "config/hooks.json",
@@ -45,10 +42,12 @@ var stateDirs = []string{"antigravity", "antigravity-cli", "antigravity-ide"}
 // Paths are the Antigravity files read for a home directory.
 type Paths struct {
 	// Dir is ~/.gemini, the directory Antigravity shares with Gemini CLI.
-	Dir       string
-	MCPConfig string
-	Hooks     string
-	Plugins   string
+	Dir          string
+	MCPConfig    string
+	SkillsConfig string
+	SkillsDir    string
+	Hooks        string
+	Plugins      string
 	// GatewayEnv is the environment.d file with the AGY_LLM_GATEWAY_*
 	// variables, which systemd passes to the user's session and units.
 	GatewayEnv string
@@ -58,19 +57,28 @@ func PathsFor(home string) Paths {
 	dir := filepath.Join(home, ".gemini")
 	config := filepath.Join(dir, "config")
 	return Paths{
-		Dir:        dir,
-		MCPConfig:  filepath.Join(config, "mcp_config.json"),
-		Hooks:      filepath.Join(config, "hooks.json"),
-		Plugins:    filepath.Join(config, "plugins"),
-		GatewayEnv: filepath.Join(home, ".config", "environment.d", "agentcfg-antigravity.conf"),
+		Dir:          dir,
+		MCPConfig:    filepath.Join(config, "mcp_config.json"),
+		SkillsConfig: filepath.Join(config, "skills.json"),
+		SkillsDir:    filepath.Join(config, "skills"),
+		Hooks:        filepath.Join(config, "hooks.json"),
+		Plugins:      filepath.Join(config, "plugins"),
+		GatewayEnv:   filepath.Join(home, ".config", "environment.d", "agentcfg-antigravity.conf"),
 	}
 }
 
-// Installed reports whether Antigravity has run on the machine.
+// Installed also recognizes profiles that keep their state
+// elsewhere. Only local files identify it: Syncthing creates config/skills
+// even on machines without Antigravity.
 func Installed(home string) bool {
-	dir := PathsFor(home).Dir
+	p := PathsFor(home)
+	for _, path := range []string{p.MCPConfig, p.SkillsConfig} {
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
 	return slices.ContainsFunc(stateDirs, func(name string) bool {
-		info, err := os.Stat(filepath.Join(dir, name))
+		info, err := os.Stat(filepath.Join(p.Dir, name))
 		return err == nil && info.IsDir()
 	})
 }
@@ -79,7 +87,7 @@ func Installed(home string) bool {
 // gateway environment.
 func WatchPaths(home string) []string {
 	p := PathsFor(home)
-	return []string{p.MCPConfig, p.Hooks, p.GatewayEnv}
+	return []string{p.MCPConfig, p.SkillsConfig, p.SkillsDir, p.Hooks, p.GatewayEnv}
 }
 
 type mcpServer struct {

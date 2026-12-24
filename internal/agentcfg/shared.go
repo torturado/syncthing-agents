@@ -30,15 +30,22 @@ import (
 // Coverage describes what was checked, independent of how many findings
 // there were. A missing client and a client with no servers are distinct.
 type Coverage struct {
+	SkillCoverage
+
 	Spec         string             `json:"spec_sha256"`
 	Servers      map[Agent][]string `json:"enabled_servers"`
-	Skills       map[string]string  `json:"skills"`
-	Links        []string           `json:"skill_links"`
 	Instructions map[string]string  `json:"instructions"`
+	Gemini       *SkillCoverage     `json:"gemini,omitempty"`
+}
+
+// SkillCoverage keeps each synced collection in its own namespace.
+type SkillCoverage struct {
+	Skills map[string]string `json:"skills"`
+	Links  []string          `json:"skill_links"`
 }
 
 func coverage(home string, desired spec.Spec, inv model.Inventory) (*Coverage, []Finding, error) {
-	c := &Coverage{Spec: desired.Digest, Servers: map[Agent][]string{}, Skills: map[string]string{}, Links: []string{}, Instructions: map[string]string{}}
+	c := &Coverage{Spec: desired.Digest, Servers: map[Agent][]string{}, Instructions: map[string]string{}, Gemini: &SkillCoverage{}}
 	for _, agent := range model.Agents {
 		if !slices.Contains(inv.Absent, agent) {
 			c.Servers[agent] = []string{}
@@ -70,10 +77,15 @@ func coverage(home string, desired spec.Spec, inv model.Inventory) (*Coverage, [
 				c.Instructions[folder.Name] = digest
 			}
 		}
-		if folder.Name == "agents" && !matcher.Match("skills").IsIgnored() {
-			if err := c.skills(folder.Path, matcher); err != nil {
-				return nil, nil, err
-			}
+		var err error
+		switch folder.Name {
+		case "agents":
+			err = c.skills(folder.Path, "skills", matcher)
+		case model.GeminiFolder:
+			err = c.Gemini.skills(folder.Path, "config/skills", matcher)
+		}
+		if err != nil {
+			return nil, nil, err
 		}
 	}
 	if len(c.Skills)+len(c.Links) > 0 {
@@ -83,6 +95,15 @@ func coverage(home string, desired spec.Spec, inv model.Inventory) (*Coverage, [
 		}
 		if link != nil {
 			findings = append(findings, Finding{Agent: model.Claude, Severity: Error, Rule: "skill-path", Source: link.Path, Location: "skills", Message: link.Changes[0]})
+		}
+	}
+	if !slices.Contains(inv.Absent, model.Antigravity) {
+		edit, err := antigravity.PlanSkills(home)
+		if err != nil {
+			return nil, nil, err
+		}
+		if edit != nil {
+			findings = append(findings, Finding{Agent: model.Antigravity, Severity: Error, Rule: "skill-path", Source: edit.Path, Location: "skills", Message: edit.Changes[0]})
 		}
 	}
 	return c, findings, nil
@@ -123,7 +144,15 @@ func digestFile(f *os.File) (string, error) {
 
 // Inventory definitions, not an arbitrary checkout or dependency tree
 // under each skill. Never follow a skill symlink into another directory.
-func (c *Coverage) skills(dir string, matcher *ignore.Matcher) error {
+func (c *SkillCoverage) skills(dir, prefix string, matcher *ignore.Matcher) error {
+	c.Skills = map[string]string{}
+	c.Links = []string{}
+	if parent := filepath.Dir(prefix); parent != "." && matcher.Match(parent).IsIgnored() {
+		return nil
+	}
+	if matcher.Match(prefix).IsIgnored() {
+		return nil
+	}
 	root, err := os.OpenRoot(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -133,7 +162,7 @@ func (c *Coverage) skills(dir string, matcher *ignore.Matcher) error {
 	}
 	defer root.Close()
 	// WalkDir follows its starting path even when that path is a link.
-	info, err := root.Lstat("skills")
+	info, err := root.Lstat(filepath.FromSlash(prefix))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -141,10 +170,10 @@ func (c *Coverage) skills(dir string, matcher *ignore.Matcher) error {
 		return err
 	}
 	if info.Mode()&fs.ModeSymlink != 0 {
-		c.Links = append(c.Links, "skills")
+		c.Links = append(c.Links, prefix)
 		return nil
 	}
-	return fs.WalkDir(root.FS(), "skills", func(name string, d fs.DirEntry, err error) error {
+	return fs.WalkDir(root.FS(), prefix, func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -154,9 +183,10 @@ func (c *Coverage) skills(dir string, matcher *ignore.Matcher) error {
 			}
 			return nil
 		}
+		relative := strings.TrimPrefix(name, prefix+"/")
 		if d.Type()&fs.ModeSymlink != 0 {
-			if filepath.Dir(name) == "skills" || d.Name() == "SKILL.md" {
-				c.Links = append(c.Links, strings.TrimPrefix(name, "skills/"))
+			if !strings.Contains(relative, "/") || d.Name() == "SKILL.md" {
+				c.Links = append(c.Links, relative)
 			}
 			return nil
 		}
@@ -172,7 +202,7 @@ func (c *Coverage) skills(dir string, matcher *ignore.Matcher) error {
 		if err != nil {
 			return err
 		}
-		c.Skills[strings.TrimSuffix(strings.TrimPrefix(name, "skills/"), "/SKILL.md")] = digest
+		c.Skills[strings.TrimSuffix(relative, "/SKILL.md")] = digest
 		return nil
 	})
 }

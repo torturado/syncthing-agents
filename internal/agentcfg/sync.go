@@ -65,11 +65,17 @@ func SyncFolders(opts Options) ([]SyncFolder, error) {
 }
 
 func syncFolders(home string, exclude map[string][]string) []SyncFolder {
+	// Keep dependencies out of native skills without excluding dependencies
+	// bundled with Antigravity plugins.
+	var geminiIgnore []string
+	for _, pattern := range agentsJunk {
+		geminiIgnore = append(geminiIgnore, "/config/skills/"+pattern)
+	}
 	folders := []SyncFolder{
 		{Name: "agents", Label: "Agents", Path: filepath.Join(home, ".agents"), Ignore: agentsJunk},
 		{Name: string(model.Claude), Label: "Claude Code", Path: claude.PathsFor(home).ConfigDir, Ignore: only(claude.Shared)},
 		{Name: string(model.Codex), Label: "Codex", Path: codex.ConfigDir(home), Ignore: only(codex.Shared)},
-		{Name: model.GeminiFolder, Label: "Antigravity", Path: antigravity.PathsFor(home).Dir, Ignore: only(antigravity.Shared)},
+		{Name: model.GeminiFolder, Label: "Antigravity", Path: antigravity.PathsFor(home).Dir, Ignore: append(geminiIgnore, only(antigravity.Shared)...)},
 	}
 	for i, f := range folders {
 		folders[i].Ignore = append(append([]string{}, exclude[f.Name]...), f.Ignore...)

@@ -231,7 +231,7 @@ func TestFleetComparesCleanReportsAndShowsMissingDevices(t *testing.T) {
 		t.Fatalf("missing peer: %+v, %v", fleet, err)
 	}
 	writeFile(t, env.reportPath(peerID), readFile(t, own))
-	writeFile(t, spec, "[sync.exclude]\nagents = [\"/skills/private\", \"/notes\"]\n")
+	writeFile(t, spec, "[sync.exclude]\nagents = [\"/skills/private\", \"/notes\"]\ngemini = [\"/config/skills/private\"]\n")
 	env.evLogger.Log(events.ItemFinished, map[string]any{"folder": "agents", "item": SpecFileName})
 	waitFor(t, "clean spec change", func() bool {
 		fleet, err := env.svc.Fleet()
@@ -250,6 +250,15 @@ func TestFleetComparesCleanReportsAndShowsMissingDevices(t *testing.T) {
 	waitFor(t, "same name, different content", func() bool {
 		fleet, err := env.svc.Fleet()
 		return err == nil && len(fleet) == 2 && slices.Equal(fleet[1].Differences, []string{"Different skill demo"})
+	})
+	writeFile(t, env.reportPath(peerID), readFile(t, own))
+	gemini := filepath.Join(env.home, ".gemini", "config", "skills")
+	writeFile(t, filepath.Join(gemini, "private", "SKILL.md"), "private")
+	writeFile(t, filepath.Join(gemini, "demo", "SKILL.md"), "native")
+	env.evLogger.Log(events.ItemFinished, map[string]any{"folder": "agentcfg-gemini", "item": "config/skills/demo/SKILL.md"})
+	waitFor(t, "native skill with the same name", func() bool {
+		fleet, err := env.svc.Fleet()
+		return err == nil && len(fleet) == 2 && slices.Equal(fleet[1].Differences, []string{"Missing Antigravity skill demo"})
 	})
 }
 
